@@ -130,16 +130,25 @@
 }
 
 .pageShell {
-  min-height: 100vh;
+  height: 100dvh;
   box-sizing: border-box;
-  padding: 64px 12px 32px;
+  padding: 64px 12px 8px;
   background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .pageToolbar {
   width: 100%;
   max-width: none;
-  margin: 0 auto 10px;
+  margin: 0 auto 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  flex: 0 0 auto;
 }
 
 .pageTitleRow {
@@ -165,6 +174,8 @@
   border: 1px solid #e5e7eb;
   border-radius: 12px;
   background: #fff;
+  flex: 0 0 auto;
+  margin-left: auto;
 }
 
 .dateBtn {
@@ -210,11 +221,17 @@
   display: flex;
   gap: 8px;
   overflow-x: auto;
-  padding: 4px 2px 12px;
-  width: 100%;
-  margin: 0 auto;
+  padding: 2px 2px;
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
   scrollbar-width: thin;
   -webkit-overflow-scrolling: touch;
+}
+
+.pickerBarSpacer {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .pickerChip {
@@ -282,15 +299,28 @@
   border: 1px solid #e5e7eb;
   border-radius: 14px;
   background: #fff;
-  padding: 14px 12px 12px;
+  padding: 8px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
-  min-height: calc(100vh - 220px);
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .viewerCard .fishboneCard {
   border: none;
   padding: 0;
   border-radius: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.viewerCard .fishboneViewport {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
 }
 
 .fishboneScroll {
@@ -299,6 +329,38 @@
   -webkit-overflow-scrolling: touch;
   padding-bottom: 4px;
   width: 100%;
+}
+
+.fishboneViewport {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  overscroll-behavior: contain;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.fishboneViewportTall {
+  height: 100%;
+  min-height: 240px;
+}
+
+.fishboneViewportShort {
+  height: min(360px, 55vh);
+  min-height: 200px;
+}
+
+.fishboneViewportPanning {
+  cursor: grabbing;
+}
+
+.fishbonePanLayer {
+  transform-origin: 0 0;
+  will-change: transform;
+  width: max-content;
 }
 
 .pageGrid {
@@ -366,7 +428,8 @@
 
 .fishboneSvg {
   display: block;
-  margin: 0 auto;
+  margin: 0;
+  pointer-events: none;
 }
 
 .starNode {

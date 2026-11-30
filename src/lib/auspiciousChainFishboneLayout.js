@@ -8,22 +8,22 @@ const STAR_PALACE_GAP = 16;
 const SIDE_W = 76;
 const SIDE_H = 26;
 const SIDE_GAP = 8;
-const LINK_LEN = 14;
-const MERGE_LINK_LEN = 36;
+const LINK_LEN = 10;
 const SELF_LINK_LEN = Math.round(LINK_LEN * 1.5);
-const ABOVE_OFFSET = 26;
+const ABOVE_OFFSET = 18;
 const MERGE_ABOVE_OFFSET = 40;
 const SIDE_SPREAD = 14;
 const PADDING_X = 20;
 const PADDING_TOP = 16;
 const HEADER_H = 36;
 const JI_SOURCE_GAP = 8;
-const JI_CONNECTOR_GAP = 120;
-const MERGE_APPROACH_GAP = 72;
-const MERGE_STUB_GAP = 28;
-const TERMINAL_JI_GAP = 44;
+const JI_CONNECTOR_GAP = 80;
+const MERGE_APPROACH_GAP = 40;
+const MERGE_STUB_GAP = 22;
+const TERMINAL_JI_GAP = 32;
 const STRUCTURE_COL_SCALE = 1.2;
 const MERGE_COL_SCALE = 1.35;
+const COL_WIDTH_SHRINK = 2 / 3; // 左右間距縮短 1/3
 const NODE_BLOCK_H = STAR_H + STAR_PALACE_GAP + PALACE_RY * 2;
 const COL_GAP = 16;
 
@@ -69,7 +69,7 @@ function layerRowHeight(indices, graph) {
 
 function layoutNodeStep(node, idx, cx, starY, nodes, edges, graphIdx, options = {}) {
   const mergeTarget = Boolean(options.mergeTarget);
-  const linkLen = mergeTarget ? MERGE_LINK_LEN : LINK_LEN;
+  const linkLen = LINK_LEN;
   const aboveOffset = mergeTarget ? MERGE_ABOVE_OFFSET : ABOVE_OFFSET;
   const starId = `star-${graphIdx}`;
   const palaceId = `palace-${graphIdx}`;
@@ -624,7 +624,9 @@ export function layoutGraphComponent(component) {
   const hasAnyMerge = [...incomingTails.values()].some((parents) => parents.length >= 2);
   const colScale = hasAnyMerge ? MERGE_COL_SCALE : STRUCTURE_COL_SCALE;
   const colWidth =
-    (Math.max(200, ...indices.map((idx) => colWidthForNode(graph[idx]))) + COL_GAP) * colScale;
+    (Math.max(200, ...indices.map((idx) => colWidthForNode(graph[idx]))) + COL_GAP) *
+    colScale *
+    COL_WIDTH_SHRINK;
   const roots = findRoots(indices, graph);
   const orderedRoots = orderRootsMinimizeCrossings(
     indices,

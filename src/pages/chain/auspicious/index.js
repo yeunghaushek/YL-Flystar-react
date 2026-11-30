@@ -254,35 +254,7 @@ export default function AuspiciousChainPage() {
 
       <div className={styles.pageShell}>
         <div className={styles.pageToolbar}>
-          <div className={styles.pageTitleRow}>
-            <div className={styles.pageTitle}>吉化串連</div>
-            <div className={styles.datePanel}>
-              <button type="button" className={styles.dateBtn} onClick={reduceBirthTime} aria-label="減一時辰">
-                <RemoveCircleIcon fontSize="small" />
-              </button>
-              <div className={styles.dateInfo}>
-                <div className={styles.dateMain}>
-                  {calendarLabel} {dateLabel}
-                  {isLeapMonth ? "（閏月）" : ""} · {genderLabel}
-                </div>
-                <div className={styles.dateSub}>{timeLabel}</div>
-              </div>
-              <button type="button" className={styles.dateBtn} onClick={addBirthTime} aria-label="加一時辰">
-                <AddCircleIcon fontSize="small" />
-              </button>
-            </div>
-          </div>
-          <div className={styles.legend}>
-            <span className={styles.legendLu}>祿（星上斜下）</span>
-            <span className={styles.legendQuan}>權（星上斜下）</span>
-            <span className={styles.legendJi}>化忌</span>
-            <span className={styles.legendSelf}>虛線＝自化（宮位向外）</span>
-            <span className={styles.legendCycle}>紫＝循環回到重複宮星</span>
-          </div>
-        </div>
-
-        {mounted && pickerItems.length > 0 ? (
-          <>
+          {mounted && pickerItems.length > 0 ? (
             <div className={styles.pickerBar} role="tablist" aria-label="選擇結構">
               {pickerItems.map((item) => {
                 const selected = item.id === activeItem?.id;
@@ -309,13 +281,32 @@ export default function AuspiciousChainPage() {
                 );
               })}
             </div>
-
-            <div className={styles.viewerCard}>
-              {activeItem?.component ? (
-                <AuspiciousChainFishbone component={activeItem.component} fit="scroll" />
-              ) : null}
+          ) : (
+            <div className={styles.pickerBarSpacer} />
+          )}
+          <div className={styles.datePanel}>
+            <button type="button" className={styles.dateBtn} onClick={reduceBirthTime} aria-label="減一時辰">
+              <RemoveCircleIcon fontSize="small" />
+            </button>
+            <div className={styles.dateInfo}>
+              <div className={styles.dateMain}>
+                {calendarLabel} {dateLabel}
+                {isLeapMonth ? "（閏月）" : ""} · {genderLabel}
+              </div>
+              <div className={styles.dateSub}>{timeLabel}</div>
             </div>
-          </>
+            <button type="button" className={styles.dateBtn} onClick={addBirthTime} aria-label="加一時辰">
+              <AddCircleIcon fontSize="small" />
+            </button>
+          </div>
+        </div>
+
+        {mounted && pickerItems.length > 0 ? (
+          <div className={styles.viewerCard}>
+            {activeItem?.component ? (
+              <AuspiciousChainFishbone component={activeItem.component} fit="scroll" />
+            ) : null}
+          </div>
         ) : null}
 
         {mounted && pickerItems.length === 0 ? (

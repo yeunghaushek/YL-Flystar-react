@@ -1,6 +1,14 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { layoutGraphComponent } from "@/lib/auspiciousChainFishboneLayout";
 import styles from "@/styles/AuspiciousChainSidebar.module.scss";
+
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 4;
+const ZOOM_INTENSITY = 0.0018;
+
+function clampScale(scale) {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+}
 
 function SideNode({ node }) {
   const cls =
@@ -159,6 +167,62 @@ function Edge({ edge }) {
 
 export default function AuspiciousChainFishbone({ component, compact = false, fit = "contain" }) {
   const layout = useMemo(() => layoutGraphComponent(component), [component]);
+  const viewportRef = useRef(null);
+  const transformRef = useRef({ x: 0, y: 0, scale: 1 });
+  const dragRef = useRef(null);
+  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
+  const [panning, setPanning] = useState(false);
+
+  const applyTransform = (next) => {
+    transformRef.current = next;
+    setTransform(next);
+  };
+
+  // 換結構或尺寸變化時：左右置中、上下置頂，並依寬度 fit
+  useEffect(() => {
+    if (!layout?.width) return;
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const fitCenteredTop = () => {
+      const padX = 8;
+      const padTop = 8;
+      const vw = el.clientWidth;
+      const scale = clampScale(vw > padX * 2 ? Math.min(1, (vw - padX * 2) / layout.width) : 1);
+      const contentW = layout.width * scale;
+      const x = (vw - contentW) / 2;
+      applyTransform({ x, y: padTop, scale });
+    };
+
+    fitCenteredTop();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fitCenteredTop) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [component?.id, layout?.width, layout?.height]);
+
+  // 滾輪縮放（需 non-passive 才能 preventDefault）
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (event) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mx = event.clientX - rect.left;
+      const my = event.clientY - rect.top;
+      const { x, y, scale } = transformRef.current;
+      const nextScale = clampScale(scale * Math.exp(-event.deltaY * ZOOM_INTENSITY));
+      if (nextScale === scale) return;
+      applyTransform({
+        x: mx - ((mx - x) / scale) * nextScale,
+        y: my - ((my - y) / scale) * nextScale,
+        scale: nextScale,
+      });
+    };
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [layout?.width]);
 
   if (!layout || !component?.indices?.length) return null;
 
@@ -167,56 +231,94 @@ export default function AuspiciousChainFishbone({ component, compact = false, fi
     (e) => e.type === "lu" || e.type === "quan" || e.type === "lu-self" || e.type === "quan-self"
   );
   const jiEdges = layout.edges.filter((e) => e.type === "ji");
-  const scrollFit = fit === "scroll";
+  const tallViewport = fit === "scroll";
+
+  const onPointerDown = (event) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      lastX: event.clientX,
+      lastY: event.clientY,
+    };
+    setPanning(true);
+  };
+
+  const onPointerMove = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.lastX;
+    const dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    const { x, y, scale } = transformRef.current;
+    applyTransform({ x: x + dx, y: y + dy, scale });
+  };
+
+  const endPan = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setPanning(false);
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* already released */
+    }
+  };
 
   return (
     <div className={compact ? styles.fishboneCardCompact : styles.fishboneCard}>
-      <div className={styles.cardHeader}>
-        {(layout.header.structures || [{ leader: layout.header.leader, counts: layout.header.counts }]).map(
-          (s, i) => (
-            <div key={`${s.leader}-${i}`} className={styles.structureHeader}>
-              <span className={styles.leaderLine}>
-                {s.leader}
-                {s.counts ? <span className={styles.countsInline}>{s.counts}</span> : null}
-              </span>
-            </div>
-          )
-        )}
-      </div>
-      <div className={scrollFit ? styles.fishboneScroll : undefined}>
-      <svg
-        width={scrollFit ? layout.width : "100%"}
-        height={layout.height}
-        viewBox={layout.viewBox}
-        preserveAspectRatio="xMidYMin meet"
-        className={styles.fishboneSvg}
-        role="img"
-        aria-label={`吉化串連 ${layout.header.leader}`}
+      <div
+        ref={viewportRef}
+        className={`${styles.fishboneViewport} ${
+          tallViewport ? styles.fishboneViewportTall : styles.fishboneViewportShort
+        } ${panning ? styles.fishboneViewportPanning : ""}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
+        role="presentation"
       >
-        {palaceStarEdges.map((e) => (
-          <Edge key={e.id} edge={e} />
-        ))}
-        {layout.nodes.map((n) => {
-          if (n.type === "star") return <StarNode key={n.id} node={n} />;
-          if (n.type === "palace") return <PalaceNode key={n.id} node={n} />;
-          return null;
-        })}
-        {jiEdges.map((e) => (
-          <Edge key={e.id} edge={e} />
-        ))}
-        {luQuanEdges.map((e) => (
-          <Edge key={e.id} edge={e} />
-        ))}
-        {layout.nodes.map((n) => {
-          if (n.type === "green" || n.type === "red" || n.type === "blue") {
-            return <SideNode key={n.id} node={n} />;
-          }
-          if (n.type === "cycle-badge") {
-            return <CycleBadge key={n.id} node={n} />;
-          }
-          return null;
-        })}
-      </svg>
+        <div
+          className={styles.fishbonePanLayer}
+          style={{
+            transform: `translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`,
+          }}
+        >
+          <svg
+            width={layout.width}
+            height={layout.height}
+            viewBox={layout.viewBox}
+            className={styles.fishboneSvg}
+            role="img"
+            aria-label={`吉化串連 ${layout.header.leader}`}
+          >
+            {palaceStarEdges.map((e) => (
+              <Edge key={e.id} edge={e} />
+            ))}
+            {layout.nodes.map((n) => {
+              if (n.type === "star") return <StarNode key={n.id} node={n} />;
+              if (n.type === "palace") return <PalaceNode key={n.id} node={n} />;
+              return null;
+            })}
+            {jiEdges.map((e) => (
+              <Edge key={e.id} edge={e} />
+            ))}
+            {luQuanEdges.map((e) => (
+              <Edge key={e.id} edge={e} />
+            ))}
+            {layout.nodes.map((n) => {
+              if (n.type === "green" || n.type === "red" || n.type === "blue") {
+                return <SideNode key={n.id} node={n} />;
+              }
+              if (n.type === "cycle-badge") {
+                return <CycleBadge key={n.id} node={n} />;
+              }
+              return null;
+            })}
+          </svg>
+        </div>
       </div>
     </div>
   );
