@@ -826,6 +826,11 @@ export default function Astrolabe() {
     setCurrentFavIndex(event.target.value);
   };
 
+  const favDisplayName = (fav) => {
+    const n = typeof fav?.name === "string" ? fav.name.trim() : "";
+    return n || "<無名字>";
+  };
+
   useEffect(() => {
     let savedFavList = localStorage.getItem("favList");
     if (savedFavList) setFavList(JSON.parse(savedFavList));
@@ -2158,9 +2163,7 @@ export default function Astrolabe() {
           {favList.map((fav, index) => {
             return (
               <MenuItem value={index} key={`key-astrolabe-list-${index}`}>
-                {`${fav.name} ${fav.gender == 0 ? "男" : fav.gender == 1 ? "女" : ""} ${
-                  fav.calendar == 0 ? "陽曆" : fav.calendar == 1 ? "農曆" : ""
-                } ${fav.year}-${fav.month}-${fav.day} ${birthTimeList[fav.birthTime]}`}
+                {favDisplayName(fav)}
               </MenuItem>
             );
           })}

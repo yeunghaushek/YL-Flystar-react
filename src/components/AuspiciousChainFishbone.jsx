@@ -127,7 +127,10 @@ function Edge({ edge }) {
 
   if (edge.type === "ji") {
     if (typeof edge.bendY === "number" && !edge.straight) {
-      const path = `M ${edge.x1} ${edge.y1} L ${edge.x1} ${edge.bendY} L ${edge.x2} ${edge.bendY} L ${edge.x2} ${edge.y2}`;
+      const path =
+        typeof edge.bendX === "number"
+          ? `M ${edge.x1} ${edge.y1} L ${edge.bendX} ${edge.y1} L ${edge.bendX} ${edge.bendY} L ${edge.x2} ${edge.bendY} L ${edge.x2} ${edge.y2}`
+          : `M ${edge.x1} ${edge.y1} L ${edge.x1} ${edge.bendY} L ${edge.x2} ${edge.bendY} L ${edge.x2} ${edge.y2}`;
       return (
         <path
           d={path}

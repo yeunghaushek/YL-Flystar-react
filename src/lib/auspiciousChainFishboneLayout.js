@@ -326,7 +326,7 @@ function buildJiChannelY(indices, graph, posByIdx) {
   return channelByTarget;
 }
 
-function addBlueEdge(edges, id, source, target, channelY) {
+function addBlueEdge(edges, id, source, target, channelY, options = {}) {
   if (!source || !target) return;
   const x1 = source.cx;
   const y1 = source.palaceBottom;
@@ -335,18 +335,32 @@ function addBlueEdge(edges, id, source, target, channelY) {
   const gap = y2 - y1;
   if (gap <= 0) return;
 
-  if (Math.abs(x1 - x2) < 3) {
-    edges.push({ id, type: "ji", x1, y1, x2, y2, straight: true });
-    return;
-  }
-
   const stub = target.mergeTarget ? MERGE_STUB_GAP : 4;
   const labelClearY =
     typeof target.labelBandTop === "number" ? target.labelBandTop - 10 : y2 - stub;
   const midY = y1 + gap / 2;
   const rawBend = typeof channelY === "number" ? channelY : midY;
   const bendY = Math.max(y1 + 4, Math.min(rawBend, labelClearY, y2 - stub));
+  const layerGap = options.layerGap || 0;
+  const sameCol = Math.abs(x1 - x2) < 3;
+
+  // 同欄且跨層：強制側彎，避免直線穿過中間其他宮星
+  if (sameCol && layerGap > 1) {
+    const detourX = x1 + (options.detourSign || 1) * Math.max(colWidthHint(options), 96);
+    edges.push({ id, type: "ji", x1, y1, x2, y2, bendY, bendX: detourX });
+    return;
+  }
+
+  if (sameCol) {
+    edges.push({ id, type: "ji", x1, y1, x2, y2, straight: true });
+    return;
+  }
+
   edges.push({ id, type: "ji", x1, y1, x2, y2, bendY });
+}
+
+function colWidthHint(options) {
+  return typeof options.colWidth === "number" ? options.colWidth * 0.45 : 96;
 }
 
 function buildIncomingTails(indices, graph) {
@@ -361,9 +375,38 @@ function buildIncomingTails(indices, graph) {
   return map;
 }
 
-function assignColumnCx(indices, graph, roots, colWidth, incomingTails, displayLayer) {
+function joinTargetLayer(rootIdx, graph, displayLayer) {
+  const tail = graph[rootIdx]?.tail;
+  if (typeof tail !== "number") return 0;
+  return displayLayer.get(tail) ?? 0;
+}
+
+function joinLayerGap(rootIdx, graph, displayLayer) {
+  const fromL = displayLayer.get(rootIdx) ?? 0;
+  return joinTargetLayer(rootIdx, graph, displayLayer) - fromL;
+}
+
+/**
+ * 依匯入深度由左至右：早接上主幹的在左，跨層晚匯入的在右。
+ * 例：福德生年祿→廉貞、遷移／事業→天梁入命 應在最右側，
+ * 避免長垂直線穿過中間其他結構的橫線。
+ */
+function orderRootsByJoinDepth(roots, graph, displayLayer) {
+  if (roots.length <= 1) return roots;
+  return [...roots].sort((a, b) => {
+    const toA = joinTargetLayer(a, graph, displayLayer);
+    const toB = joinTargetLayer(b, graph, displayLayer);
+    if (toA !== toB) return toA - toB;
+    const gapA = joinLayerGap(a, graph, displayLayer);
+    const gapB = joinLayerGap(b, graph, displayLayer);
+    if (gapA !== gapB) return gapA - gapB;
+    return a - b;
+  });
+}
+
+function placeColumnsFromRootOrder(indices, graph, orderedRoots, colWidth, incomingTails, displayLayer) {
   const cxByIdx = new Map();
-  roots.forEach((rootIdx, col) => {
+  orderedRoots.forEach((rootIdx, col) => {
     cxByIdx.set(rootIdx, PADDING_X + col * colWidth + colWidth / 2);
   });
 
@@ -379,11 +422,117 @@ function assignColumnCx(indices, graph, roots, colWidth, incomingTails, displayL
     } else if (parentCxs.length === 1) {
       cxByIdx.set(idx, parentCxs[0]);
     } else {
-      cxByIdx.set(idx, parentCxs.reduce((s, v) => s + v, 0) / parentCxs.length);
+      // 匯合點：以「主幹父節點」（非跨層／側翼）為主，避免被側翼根拉回中線重疊
+      const trunkParentCxs = parents
+        .filter((p) => {
+          const fromL = displayLayer.get(p) ?? 0;
+          const toL = displayLayer.get(idx) ?? fromL + 1;
+          return toL - fromL <= 1;
+        })
+        .map((p) => cxByIdx.get(p))
+        .filter((v) => typeof v === "number");
+      const use = trunkParentCxs.length > 0 ? trunkParentCxs : parentCxs;
+      cxByIdx.set(idx, use.reduce((s, v) => s + v, 0) / use.length);
     }
   });
 
   return cxByIdx;
+}
+
+/** 兩條邊 (a→aTail) (b→bTail) 的水平座標是否交叉 */
+function edgesCrossAtX(aX, aTailX, bX, bTailX) {
+  if (aX === bX || aTailX === bTailX) return false;
+  return (aX - bX) * (aTailX - bTailX) < 0;
+}
+
+function countRootEdgeCrossings(orderedRoots, graph, cxByIdx) {
+  let crosses = 0;
+  for (let i = 0; i < orderedRoots.length; i++) {
+    const a = orderedRoots[i];
+    const aTail = graph[a]?.tail;
+    if (typeof aTail !== "number" || !cxByIdx.has(a) || !cxByIdx.has(aTail)) continue;
+    for (let j = i + 1; j < orderedRoots.length; j++) {
+      const b = orderedRoots[j];
+      const bTail = graph[b]?.tail;
+      if (typeof bTail !== "number" || !cxByIdx.has(b) || !cxByIdx.has(bTail)) continue;
+      if (edgesCrossAtX(cxByIdx.get(a), cxByIdx.get(aTail), cxByIdx.get(b), cxByIdx.get(bTail))) {
+        crosses += 1;
+      }
+    }
+  }
+  return crosses;
+}
+
+/**
+ * 依子節點重心重排根節點，並用兩兩交換消掉轉忌線交叉
+ *（例：太陰→武曲 與 天機→太陽 左右對調）。
+ */
+function orderRootsMinimizeCrossings(indices, graph, roots, colWidth, incomingTails, displayLayer) {
+  let orderedRoots = orderRootsByJoinDepth(roots, graph, displayLayer);
+  if (orderedRoots.length <= 1) return orderedRoots;
+
+  for (let iter = 0; iter < 8; iter++) {
+    const cxByIdx = placeColumnsFromRootOrder(
+      indices,
+      graph,
+      orderedRoots,
+      colWidth,
+      incomingTails,
+      displayLayer
+    );
+
+    const scored = orderedRoots.map((rootIdx) => {
+      const tail = graph[rootIdx]?.tail;
+      const key =
+        typeof tail === "number" && cxByIdx.has(tail)
+          ? cxByIdx.get(tail)
+          : cxByIdx.get(rootIdx) ?? 0;
+      return { rootIdx, key };
+    });
+    scored.sort((a, b) => a.key - b.key || a.rootIdx - b.rootIdx);
+    const byBary = scored.map((s) => s.rootIdx);
+
+    // 兩兩交換：若交換後交叉變少則採用
+    let best = byBary;
+    let bestCx = placeColumnsFromRootOrder(indices, graph, best, colWidth, incomingTails, displayLayer);
+    let bestCross = countRootEdgeCrossings(best, graph, bestCx);
+
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (let i = 0; i < best.length; i++) {
+        for (let j = i + 1; j < best.length; j++) {
+          const trial = best.slice();
+          const tmp = trial[i];
+          trial[i] = trial[j];
+          trial[j] = tmp;
+          const trialCx = placeColumnsFromRootOrder(
+            indices,
+            graph,
+            trial,
+            colWidth,
+            incomingTails,
+            displayLayer
+          );
+          const trialCross = countRootEdgeCrossings(trial, graph, trialCx);
+          if (trialCross < bestCross) {
+            best = trial;
+            bestCx = trialCx;
+            bestCross = trialCross;
+            improved = true;
+          }
+        }
+      }
+    }
+
+    // 匯入越深越靠右（避免長垂直線被中間橫線交差；例：福德生年祿）
+    best = orderRootsByJoinDepth(best, graph, displayLayer);
+
+    if (best.every((id, i) => id === orderedRoots[i])) break;
+    orderedRoots = best;
+  }
+
+  return orderRootsByJoinDepth(orderedRoots, graph, displayLayer);
 }
 
 function computeLayoutBounds(nodes, edges = [], padding = 18) {
@@ -477,7 +626,22 @@ export function layoutGraphComponent(component) {
   const colWidth =
     (Math.max(200, ...indices.map((idx) => colWidthForNode(graph[idx]))) + COL_GAP) * colScale;
   const roots = findRoots(indices, graph);
-  const cxByIdx = assignColumnCx(indices, graph, roots, colWidth, incomingTails, displayLayer);
+  const orderedRoots = orderRootsMinimizeCrossings(
+    indices,
+    graph,
+    roots,
+    colWidth,
+    incomingTails,
+    displayLayer
+  );
+  const cxByIdx = placeColumnsFromRootOrder(
+    indices,
+    graph,
+    orderedRoots,
+    colWidth,
+    incomingTails,
+    displayLayer
+  );
 
   const nodes = [];
   const edges = [];
@@ -494,6 +658,9 @@ export function layoutGraphComponent(component) {
 
   const jiChannelByTarget = buildJiChannelY(indices, graph, posByIdx);
 
+  const rootSet = new Set(roots);
+  const rootColIndex = new Map(orderedRoots.map((r, i) => [r, i]));
+
   indices.forEach((idx) => {
     const tail = graph[idx]?.tail;
     const source = posByIdx.get(idx);
@@ -505,7 +672,15 @@ export function layoutGraphComponent(component) {
         target && typeof target.starTop === "number" && target.starTop > source.palaceBottom;
       if (canDrawDown) {
         const bendY = jiChannelByTarget.get(tail);
-        addBlueEdge(edges, `blue-${idx}-${tail}`, source, target, bendY);
+        const fromL = displayLayer.get(idx) ?? 0;
+        const toL = displayLayer.get(tail) ?? fromL + 1;
+        const col = rootSet.has(idx) ? rootColIndex.get(idx) ?? 0 : 0;
+        const detourSign = col < (orderedRoots.length - 1) / 2 ? -1 : 1;
+        addBlueEdge(edges, `blue-${idx}-${tail}`, source, target, bendY, {
+          layerGap: toL - fromL,
+          detourSign,
+          colWidth,
+        });
       } else {
         // Cycle: target already above — show terminal copy with cycle signal.
         layoutTerminal(graph[idx], idx, source.cx, source.palaceBottom, nodes, edges, {
