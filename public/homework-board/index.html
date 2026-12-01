@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f2e8" />
+    <meta
+      name="description"
+      content="紫微起盤、吉化串連與凶化串連的自由拖放練習板。"
+    />
+    <title>飛星排盤練習</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">梁</div>
+          <div>
+            <h1>飛星排盤練習</h1>
+            <p>自由拖放 · 自己排 · 自己串</p>
+          </div>
+        </div>
+
+        <nav class="section-tabs" aria-label="排盤區域">
+          <button class="section-tab active" data-section="ziwei">
+            <span>01</span>紫微起盤
+          </button>
+          <button class="section-tab" data-section="auspicious">
+            <span>02</span>吉化串連
+          </button>
+          <button class="section-tab" data-section="inauspicious">
+            <span>03</span>凶化串連
+          </button>
+        </nav>
+
+        <div class="top-actions">
+          <button id="completeBtn" hidden class="complete-btn">✓ 今日完成</button>
+        </div>
+      </header>
+
+      <main class="workspace-layout">
+        <aside class="palette-panel">
+          <div class="palette-head">
+            <div>
+              <span class="eyebrow">ELEMENTS</span>
+              <h2 id="paletteTitle">紫微起盤元素</h2>
+            </div>
+            <button id="paletteDock" class="icon-btn palette-dock" title="放回原位" aria-label="放回原位" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg></button>
+            <button id="collapsePalette" class="icon-btn" aria-label="收起元素欄" title="收起元素欄">‹</button>
+          </div>
+
+          <label class="search-box">
+            <span aria-hidden="true">⌕</span>
+            <input id="elementSearch" type="search" placeholder="搜尋宮位、星曜或標記" />
+          </label>
+
+          <div class="palette-tip">
+            先點選元素，再點擊畫布放置（中心對準點擊位置）；亦可直接拖入。相同元素可重複使用。
+          </div>
+
+          <label id="autoArrowWrap" class="auto-arrow-toggle" title="黑圈自動加箭頭；紅／綠圈自動連到最近的星曜">
+            <input id="autoArrowToggle" type="checkbox" checked />
+            <span class="switch"></span>自動附加箭頭
+          </label>
+          <div id="paletteGroups" class="palette-groups"></div>
+
+          <div class="palette-footer">
+            <button id="addTextBtn" class="wide-btn" hidden>＋ 自訂文字</button>
+            <button id="recordsBtn" class="ghost-btn wide-btn records-btn" title="查看已儲存的練習"><span class="rec-label">練習紀錄</span> <span id="recordCount" class="count-badge">0</span></button>
+            <p><span class="autosave-dot"></span><span id="saveStatus">已自動儲存於此瀏覽器</span></p>
+          </div>
+        </aside>
+
+        <section class="board-panel">
+          <div class="top-bars">
+          <button id="toggleBarsBtn" class="bars-toggle" title="隱藏工具列">▴</button>
+          <div class="document-bar">
+            <div class="document-fields">
+              <label class="name-field">
+                <span>作業名稱</span>
+                <input id="homeworkName" type="text" placeholder="例如：L21 課後練習" />
+              </label>
+            </div>
+            <div class="document-actions">
+              <button id="newBoardBtn" class="text-btn">新增版面</button>
+              <button id="saveRecordBtn" class="primary-btn" title="儲存 / 更新紀錄（首次儲存會新增一份紀錄；之後再按會更新同一份紀錄）" aria-label="儲存 / 更新紀錄"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg></button>
+            </div>
+          </div>
+
+          <div class="tool-bar" role="toolbar" aria-label="畫布工具">
+            <div class="tool-group">
+              <button id="selectTool" class="tool-btn active" title="選取及移動 (V)">↖ <span>選取</span></button>
+              <button id="lassoTool" class="tool-btn" title="繩索選取：按住拖出任意形狀，圈內元素會被選取"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 15.5C4.6 14.4 3 12.6 3 10.5 3 6.9 7 4 12 4s9 2.9 9 6.5S17 17 12 17c-1 0-2-.1-2.9-.3"/><circle cx="7.5" cy="17.5" r="2"/><path d="M7 19.5c0 1.5-1 2.5-2.5 2.5"/></svg></button>
+              <button id="connectTool" hidden class="tool-btn" title="依次點擊兩個元素以連線 (C)">↗ <span>連線</span></button>
+              <button id="textTool" class="tool-btn text-tool" title="文字框：點擊畫布放置文字 (T)"><b>T</b> <span>文字</span></button>
+            </div>
+            <div id="lineColorControl" hidden class="line-color-control" aria-label="連線顏色">
+              <button class="active" data-line-kind="black" title="黑色主線"><i></i>黑</button>
+              <button data-line-kind="red" title="紅色分支"><i></i>紅</button>
+              <button data-line-kind="green" title="綠色分支"><i></i>綠</button>
+              <button data-line-kind="blue" title="藍色標記線"><i></i>藍</button>
+            </div>
+            <div id="lineStyleControl" hidden class="line-style-control" aria-label="連線形狀">
+              <button class="active" data-line-style="straight" title="直線">直</button>
+              <button data-line-style="orthogonal" title="直角折線">直角</button>
+            </div>
+            <div class="tool-separator"></div>
+            <div class="tool-group compact">
+              <button id="undoBtn" class="tool-btn" title="復原 (Ctrl/Cmd+Z)">↶</button>
+              <button id="redoBtn" class="tool-btn" title="重做 (Ctrl/Cmd+Shift+Z)">↷</button>
+              <button id="duplicateBtn" class="tool-btn" title="複製已選元素 (Ctrl/Cmd+D；亦可 Ctrl/Cmd+C 再 Ctrl/Cmd+V)">⧉</button>
+              <button id="deleteBtn" class="tool-btn danger" title="刪除已選內容 (Delete)">⌫</button>
+              <button id="clearBoardBtn" class="tool-btn danger" title="清除畫布上所有內容（會先詢問）" aria-label="清除畫布"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 21h10"/><path d="M5.5 15.5 14.6 6.4a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L12 19H8.8a2 2 0 0 1-1.4-.6l-1.9-1.9a1 1 0 0 1 0-1z"/><path d="m10 11 5 5"/></svg></button>
+              <span class="color-picker"><button type="button" id="textColorBtn" class="color-trigger" title="文字顏色" aria-label="文字顏色"><i style="background:#111111"></i></button><span id="textColors" class="text-colors" title="文字顏色：先選取文字框再點顏色；亦是新文字框的顏色"><button type="button" data-color="#111111" title="黑" style="background:#111111"></button><button type="button" data-color="#dc3434" title="紅" style="background:#dc3434"></button><button type="button" data-color="#16884a" title="綠" style="background:#16884a"></button><button type="button" data-color="#2563aa" title="藍" style="background:#2563aa"></button><button type="button" data-color="#7b3fbf" title="紫" style="background:#7b3fbf"></button><button type="button" data-color="#e07b00" title="橙" style="background:#e07b00"></button></span></span>
+              <select id="bgPattern" class="bg-pattern" title="畫布底紋"><option value="none">無底紋</option><option value="lines">橫線</option><option value="grid">方格</option><option value="dots">點陣</option></select>
+              <button id="fullSheetBtn" class="tool-btn" title="全螢幕顯示整張盤（再按或 Esc 返回）" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg></button>
+              <button id="cleanViewBtn" class="tool-btn clean-btn" title="截圖模式：隱藏輸入框框線及提示，方便截圖提交（再按或 Esc 返回）" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
+            </div>
+            <div class="tool-separator"></div>
+            <label class="toggle-control" hidden title="開啟後元素會貼齊 20px 格線">
+              <input id="snapToggle" type="checkbox" />
+              <span></span>貼齊格線
+            </label>
+            <div class="tool-spacer"></div>
+            <div class="zoom-control">
+              <button id="zoomOutBtn" aria-label="縮小">−</button>
+              <button id="zoomLabel" title="按一下回到 100%">100%</button>
+              <button id="zoomInBtn" aria-label="放大">＋</button>
+            </div>
+            <button id="helpBtn" class="tool-btn" title="使用方法">?</button>
+          </div>
+          </div>
+
+          <div id="canvasViewport" class="canvas-viewport">
+            <div id="emptyHint" class="empty-hint">
+              <div class="empty-symbol">＋</div>
+              <h3>由你開始排</h3>
+              <p>先在左側點選元素，再點擊畫布放置（元素中心會對準你點擊的位置）；亦可直接拖入。這裡不會自動起盤或限制格式。</p>
+            </div>
+            <div id="canvasSizer" class="canvas-sizer">
+              <div id="boardCanvas" class="board-canvas" tabindex="0" aria-label="自由排盤畫布"><div id="sheetTitle" class="sheet-title" aria-hidden="true"></div>
+                <div id="ziweiFrame" class="ziwei-frame" aria-label="紫微十二宮固定框架">
+                  <div class="ziwei-cell cell-si" data-cell="si"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="巳宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="巳宮天干" title="從左側拖入天干；雙擊清除"></span><b>巳</b><input data-cell-field="range" aria-label="巳宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-wu" data-cell="wu"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="午宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="午宮天干" title="從左側拖入天干；雙擊清除"></span><b>午</b><input data-cell-field="range" aria-label="午宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-wei" data-cell="wei"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="未宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="未宮天干" title="從左側拖入天干；雙擊清除"></span><b>未</b><input data-cell-field="range" aria-label="未宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-shen" data-cell="shen"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="申宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="申宮天干" title="從左側拖入天干；雙擊清除"></span><b>申</b><input data-cell-field="range" aria-label="申宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-chen" data-cell="chen"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="辰宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="辰宮天干" title="從左側拖入天干；雙擊清除"></span><b>辰</b><input data-cell-field="range" aria-label="辰宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-you" data-cell="you"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="酉宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="酉宮天干" title="從左側拖入天干；雙擊清除"></span><b>酉</b><input data-cell-field="range" aria-label="酉宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-mao" data-cell="mao"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="卯宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="卯宮天干" title="從左側拖入天干；雙擊清除"></span><b>卯</b><input data-cell-field="range" aria-label="卯宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-xu" data-cell="xu"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="戌宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="戌宮天干" title="從左側拖入天干；雙擊清除"></span><b>戌</b><input data-cell-field="range" aria-label="戌宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-yin" data-cell="yin"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="寅宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="寅宮天干" title="從左側拖入天干；雙擊清除"></span><b>寅</b><input data-cell-field="range" aria-label="寅宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-chou" data-cell="chou"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="丑宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="丑宮天干" title="從左側拖入天干；雙擊清除"></span><b>丑</b><input data-cell-field="range" aria-label="丑宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-zi" data-cell="zi"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="子宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="子宮天干" title="從左側拖入天干；雙擊清除"></span><b>子</b><input data-cell-field="range" aria-label="子宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-cell cell-hai" data-cell="hai"><input class="cell-corner" data-cell-field="corner" maxlength="3" aria-label="亥宮左上角文字" title="左上角：可輸入 2–3 位數字或文字"><div class="cell-footer"><span class="stem-slot" data-stem-slot aria-label="亥宮天干" title="從左側拖入天干；雙擊清除"></span><b>亥</b><input data-cell-field="range" aria-label="亥宮大運年份" maxlength="12" placeholder="大運"></div></div>
+                  <div class="ziwei-center">
+                    <div class="center-left">
+                      <select class="center-zao" data-chart-field="zao" aria-label="乾造或坤造">
+                        <option value=""></option>
+                        <option value="乾造">乾造</option>
+                        <option value="坤造">坤造</option>
+                      </select>
+                      <div class="center-year-row">
+                        <select data-chart-field="yearStem" aria-label="年天干"><option value=""></option></select>
+                        <select data-chart-field="yearBranch" aria-label="年地支"><option value=""></option></select>
+                        <span>年</span>
+                      </div>
+                      <div class="center-row">
+                        <select data-chart-field="month" aria-label="出生月"><option value=""></option></select>
+                        <span>月</span>
+                      </div>
+                      <div class="center-row">
+                        <select data-chart-field="day" aria-label="出生日"><option value=""></option></select>
+                        <span>日</span>
+                      </div>
+                      <div class="center-row">
+                        <select data-chart-field="hour" aria-label="出生時辰"><option value=""></option></select>
+                        <span>時</span>
+                      </div>
+                      <span class="center-sheng">生</span>
+                    </div>
+                    <div class="center-rule" aria-hidden="true"></div>
+                    <div class="center-right"></div>
+                  </div>
+                </div>
+                <svg id="edgeLayer" class="edge-layer" width="1000" height="1400" aria-hidden="true">
+                  <defs>
+                    <marker id="arrow-black" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+                      <path d="M0,0 L0,6 L8,3 z" fill="#333333"></path>
+                    </marker>
+                    <marker id="arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+                      <path d="M0,0 L0,6 L8,3 z" fill="#ef4444"></path>
+                    </marker>
+                    <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+                      <path d="M0,0 L0,6 L8,3 z" fill="#22a35a"></path>
+                    </marker>
+                    <marker id="arrow-blue" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+                      <path d="M0,0 L0,6 L8,3 z" fill="#2863b5"></path>
+                    </marker>
+                  </defs>
+                  <g id="edgeGroup"></g>
+                  <path id="draftEdge" class="draft-edge" d="" hidden></path>
+                </svg>
+                <div id="nodeLayer" class="node-layer"></div>
+                <svg id="strokeLayer" class="stroke-layer" width="1000" height="1400" aria-hidden="true"><g id="strokeGroup"></g></svg>
+              </div>
+            </div>
+          </div>
+
+          <div class="status-bar">
+            <span id="modeStatus">選取模式</span>
+            <span class="status-divider"></span>
+            <span id="itemStatus">0 個元素 · 0 條連線</span>
+            <span class="status-spacer"></span>
+            <span id="streakStatus" hidden>本月完成 0 天</span>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="recordsDialog" class="app-dialog records-dialog">
+      <div class="dialog-head">
+        <div>
+          <span class="eyebrow">ARCHIVE</span>
+          <h2>練習紀錄</h2>
+        </div>
+        <button class="icon-btn dialog-close" aria-label="關閉">×</button>
+      </div>
+      <div class="dialog-tools">
+        <p>載入紀錄後，會取代該區目前的畫布。</p>
+        <button id="exportBackupBtn" class="ghost-btn">匯出全部備份</button>
+        <label class="ghost-btn file-label">匯入備份<input id="importBackupInput" type="file" accept="application/json" /></label>
+      </div>
+      <div id="recordList" class="record-list"></div>
+    </dialog>
+
+    <dialog id="textDialog" class="app-dialog small-dialog">
+      <form method="dialog" id="textForm">
+        <div class="dialog-head">
+          <div>
+            <span class="eyebrow">CUSTOM LABEL</span>
+            <h2>自訂文字</h2>
+          </div>
+          <button value="cancel" class="icon-btn" aria-label="取消">×</button>
+        </div>
+        <label class="dialog-field">
+          <span>文字內容</span>
+          <textarea id="customTextInput" rows="3" maxlength="120" placeholder="輸入你想放在畫布上的內容"></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button value="cancel" class="ghost-btn">取消</button>
+          <button id="confirmTextBtn" value="default" class="primary-btn">加入畫布</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="helpDialog" class="app-dialog help-dialog">
+      <div class="dialog-head">
+        <div>
+          <span class="eyebrow">QUICK GUIDE</span>
+          <h2>怎樣使用</h2>
+        </div>
+        <button class="icon-btn dialog-close" aria-label="關閉">×</button>
+      </div>
+      <div class="help-grid">
+        <article><b>1</b><h3>紫微起盤</h3><p>十二宮框架和地支位置固定。先在左側點選宮名、星曜、四化或其他資料，再點擊畫布放置；移到畫布上會先看到預覽。把天干放入宮格即自動嵌入（雙擊可清除）。每宮左上角小框可輸入 2–3 位數字或文字。</p></article>
+        <article><b>2</b><h3>吉化／凶化</h3><p>宮位用圓圈、星曜用單字。點選元素後點擊畫布任意位置放置，按 PPT 的方式自行排成主幹或橫向串連。箭頭：點選後在畫布上按住拖出起點至終點，或點一下起點、再點一下終點（Shift 可鎖定 15° 角）。左側「自動附加箭頭」開啟時，宮位會連同預設箭頭一起放置。</p></article>
+        <article><b>3</b><h3>自己串連</h3><p>綠圈、紅圈宮位放入時會自動以箭頭連到當時最近的星曜（沒有星曜就不會出現），之後移動也不會改變。想改指向：先點選箭頭，再點想指向的星曜；亦可點選後刪除。黑圈宮位放入時會自動附上黑色箭頭（吉化向下、凶化向右），可單獨刪除或旋轉。</p></article>
+        <article><b>4</b><h3>文字及修改</h3><p>按 T（或工具列「T 文字」）再點擊畫布，即可輸入黑色文字框；雙擊空白處亦可。雙擊任何元素可修改文字。</p></article>
+        <article><b>5</b><h3>保存作業</h3><p>畫布會即時自動保存；按「儲存 / 更新紀錄」存入練習紀錄，同一份作業再按會更新該紀錄，日後可重新載入。「新增版面」開始新作業；橡皮擦清除畫布上所有內容（兩者都會先詢問）。按眼睛圖示進入截圖模式。</p></article>
+        <article><b>6</b><h3>多選及快捷鍵</h3><p>在空白處拖出方框可多選，Shift+點擊加選；多選後可一起移動、複製或刪除。箭頭選取後拖動上方圓點可旋轉，兩個角落可調整大小。V 選取、T 文字、Delete 刪除、Ctrl/Cmd+A 全選、Ctrl/Cmd+C／V 複製貼上、Ctrl/Cmd+D 複製、Ctrl/Cmd+Z 復原。</p></article>
+      </div>
+    </dialog>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

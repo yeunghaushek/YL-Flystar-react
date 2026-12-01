@@ -63,6 +63,7 @@ export const Header = ({
 
   const navItems = [
     { href: "/chart", label: "紫微斗數排盤" },
+    { href: "/homework", label: "斗數排盤練習" },
     { href: "/life-profile", label: "生命檔案" },
     { href: "/meihua", label: "梅花易數排盤" },
     { href: "/courses", label: "課程資訊" },
