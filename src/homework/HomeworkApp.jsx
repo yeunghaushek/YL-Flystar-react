@@ -1493,10 +1493,6 @@ export default function HomeworkApp() {
 
   useEffect(() => {
     stateRef.current = loadState();
-    // 吉化／凶化暫時關閉：強制留在紫微
-    if (stateRef.current.active === "auspicious" || stateRef.current.active === "inauspicious") {
-      stateRef.current.active = "ziwei";
-    }
     const zw = stateRef.current.workspaces?.ziwei;
     if (zw) {
       reflowAllStars(zw);
@@ -1698,22 +1694,16 @@ export default function HomeworkApp() {
             </div>
           </div>
           <nav className="section-tabs" aria-label="排盤區域">
-            {Object.entries(SECTION_NAMES).map(([key, label], i) => {
-              const soon = key === "auspicious" || key === "inauspicious";
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`section-tab${state.active === key ? " active" : ""}${soon ? " soon" : ""}`}
-                  disabled={soon}
-                  title={soon ? "即將推出" : undefined}
-                  aria-disabled={soon || undefined}
-                  onClick={() => { if (!soon) switchSection(key); }}
-                >
-                  <span>{String(i + 1).padStart(2, "0")}</span>{label}
-                </button>
-              );
-            })}
+            {Object.entries(SECTION_NAMES).map(([key, label], i) => (
+              <button
+                key={key}
+                type="button"
+                className={`section-tab${state.active === key ? " active" : ""}`}
+                onClick={() => switchSection(key)}
+              >
+                <span>{String(i + 1).padStart(2, "0")}</span>{label}
+              </button>
+            ))}
           </nav>
           <div className="top-actions" />
         </header>
