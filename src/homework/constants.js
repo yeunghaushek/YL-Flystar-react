@@ -116,9 +116,9 @@ export function isSihuaType(type) {
 export function dayunSlotRect(box, index = 0) {
   const w = 68;
   const h = 33;
-  // 流年 right:7、寬 39；再左移 28，讓 68 寬印章右緣留在本宮內；略抬高
+  // 流年 right:7、寬 39；再左移 28；貼在大運數字／流年框上方
   const cx = box.left + box.w - 7 - 19.5 - 28;
-  const cy = box.top + box.h - 88 - h / 2 - 2 + index * (h + 4);
+  const cy = box.top + box.h - 78 - h / 2 - 2 + index * (h + 4);
   return { x: cx - w / 2, y: cy - h / 2, w, h };
 }
 

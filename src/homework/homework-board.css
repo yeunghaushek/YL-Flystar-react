@@ -851,19 +851,36 @@
 .ziwei-frame[hidden] { display: none; }
 .ziwei-cell { position: relative; }
 .cell-footer { position: absolute; left: 0; right: 0; bottom: 8px; height: 78px; pointer-events: none; }
-.cell-footer b { position: absolute; left: 42px; bottom: 2px; font-family: "Noto Serif TC", "PMingLiU", serif; font-size: 24px; line-height: 1; }
+.cell-footer b {
+  position: absolute;
+  left: 42px;
+  bottom: 2px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-family: "Noto Serif TC", "PMingLiU", serif;
+  font-size: 24px;
+  line-height: 1;
+}
 .stem-slot {
-  position: absolute; left: 7px; bottom: 1px; width: 32px; height: 30px;
+  position: absolute; left: 7px; bottom: 2px; width: 32px; height: 30px;
   display: grid; place-items: center; pointer-events: auto;
-  margin: 0; padding: 0; border: 0; border-bottom: 1px solid #b8b2a9; border-radius: 0;
+  margin: 0; padding: 0; border: 0; border-radius: 0;
   background: transparent; color: #2f2d29;
-  /* 空值與有值同字級，下拉選項才不會忽大忽小 */
+  /* 已選：無底線，直接顯示天干；與地支同高 */
   font-family: "Noto Serif TC", "PMingLiU", serif; font-size: 24px; font-weight: 700; line-height: 1;
   text-align: center; text-align-last: center;
+  box-sizing: border-box;
   -webkit-appearance: none; appearance: none; cursor: pointer; outline: none;
 }
-.stem-slot option { font-size: 24px; font-family: "Noto Serif TC", "PMingLiU", serif; font-weight: 700; }
-.stem-slot:focus { border-bottom-color: var(--accent); background: #fffaf2; }
+.stem-slot option {
+  font-size: 24px;
+  font-family: "Noto Serif TC", "PMingLiU", serif;
+  font-weight: 700;
+  color: #1D3147;
+  background: #fff;
+}
+.stem-slot:focus { background: #fffaf2; }
 .stem-slot.empty {
   color: transparent;
   border: 1.5px solid #b8b0a4;
@@ -871,7 +888,11 @@
   background: #faf7f0;
   box-shadow: inset 0 0 0 1px rgba(49, 93, 134, 0.12);
 }
-.ziwei-cell.stem-drop .stem-slot { background: #fff1d6; border-bottom-color: var(--accent); }
+.ziwei-cell.stem-drop .stem-slot {
+  background: #fff1d6;
+  border: 1.5px solid var(--accent);
+  border-radius: 3px;
+}
 .cell-footer input { position: absolute; bottom: 1px; height: 28px; pointer-events: auto; border: 0; border-bottom: 1px solid #b8b2a9; border-radius: 0; background: transparent; outline: none; color: #2f2d29; font-family: inherit; font-size: 13px; text-align: center; }
 .cell-footer input:focus { border-bottom-color: var(--accent); background: #fffaf2; }
 .cell-footer input::placeholder { color: #b4aea4; }
@@ -880,11 +901,11 @@
 .cell-footer .cell-dayun {
   position: absolute;
   right: 7px;
-  bottom: 10px;
+  bottom: 2px;
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 28px;
+  height: 30px;
   pointer-events: auto;
 }
 .cell-footer .cell-dayun-num {
@@ -922,7 +943,7 @@
   left: auto;
   right: 7px;
   top: auto;
-  bottom: 42px;
+  bottom: 36px;
   z-index: 1;
   width: 39px;
   height: 32px;
@@ -945,9 +966,10 @@
   box-shadow: 0 0 0 3px rgba(126, 48, 46, 0.12);
 }
 .cell-footer .cell-corner::placeholder {
-  color: #c4b8a8;
+  color: #8a7f70;
   font-size: 12px;
   font-weight: 500;
+  opacity: 1;
 }
 .cell-si { grid-area: 1 / 1; } .cell-wu { grid-area: 1 / 2; } .cell-wei { grid-area: 1 / 3; } .cell-shen { grid-area: 1 / 4; }
 .cell-chen { grid-area: 2 / 1; } .cell-you { grid-area: 2 / 4; }
@@ -1544,12 +1566,17 @@
 .clean-view .center-sheng { color: #1f1d1a; }
 .stem-slot:not(.empty) {
   display: grid;
-  place-items: end center;
+  place-items: center;
   height: 30px;
-  padding: 0 0 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   box-sizing: border-box;
   line-height: 1;
   text-align: center;
+  overflow: visible;
 }
 
 .palette-item[data-type="chain-palace-pick"] { width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%; border: 1.5px solid; border-color: #16884a #dc3434 #dc3434 #16884a; background: linear-gradient(90deg, #f2fff7 50%, #fff5f5 50%); color: #333; font-size: 13px; overflow: visible; transform: rotate(0); }
@@ -1557,9 +1584,7 @@
 .pick-bubble button { width: 30px; height: 30px; border-radius: 50%; border: 1.5px solid; background: #fff; font-family: "Noto Serif TC", serif; font-size: 15px; font-weight: 700; cursor: pointer; }
 .pick-bubble .pk-g { border-color: #16884a; color: #16884a; } .pick-bubble .pk-g:hover { background: #f2fff7; }
 .pick-bubble .pk-r { border-color: #dc3434; color: #dc3434; } .pick-bubble .pk-r:hover { background: #fff5f5; }
-/* 天干 sits tight on its underline; in 截圖模式 the 地支 drops to the same line */
-.stem-slot:not(.empty) { padding-top: 6px; line-height: 18px; }
-.clean-view .cell-footer b { bottom: -1px; }
+.clean-view .cell-footer b { bottom: 2px; }
 .pick-bubble { gap: 3px; padding: 3px; border-radius: 8px; }
 .pick-bubble button { width: 22px; height: 22px; font-size: 12px; border: 0; color: #fff !important; }
 .pick-bubble .pk-g, .pick-bubble .pk-g:hover { background: #16884a; }
@@ -1682,6 +1707,22 @@
 .cell-footer .cell-dayun-num,
 .cell-footer .cell-dayun-dash {
   font-size: 20px !important;
+}
+
+/* Brave／強制色模式下，空值 select 的 color:transparent 會讓 option 變白字；強制選項對比色 */
+.ziwei-frame select option,
+.stem-slot option,
+.center-left select option,
+.center-right select option {
+  color: #1D3147 !important;
+  background-color: #ffffff !important;
+  -webkit-text-fill-color: #1D3147;
+}
+.ziwei-frame select option:checked,
+.ziwei-frame select option:hover {
+  color: #1D3147 !important;
+  background-color: #E8EFF6 !important;
+  -webkit-text-fill-color: #1D3147;
 }
 
 .palette-panel.floating #collapsePalette { display: none !important; }
