@@ -855,26 +855,26 @@
   position: absolute;
   left: 42px;
   bottom: 2px;
-  height: 30px;
+  height: 32px;
   display: grid;
   place-items: center;
   font-family: "Noto Serif TC", "PMingLiU", serif;
-  font-size: 24px;
+  font-size: 28px;
   line-height: 1;
 }
 .stem-slot {
-  position: absolute; left: 7px; bottom: 2px; width: 32px; height: 30px;
+  position: absolute; left: 7px; bottom: 2px; width: 34px; height: 32px;
   display: grid; place-items: center; pointer-events: auto;
   margin: 0; padding: 0; border: 0; border-radius: 0;
   background: transparent; color: #2f2d29;
   /* 已選：無底線，直接顯示天干；與地支同高 */
-  font-family: "Noto Serif TC", "PMingLiU", serif; font-size: 24px; font-weight: 700; line-height: 1;
+  font-family: "Noto Serif TC", "PMingLiU", serif; font-size: 28px; font-weight: 700; line-height: 1;
   text-align: center; text-align-last: center;
   box-sizing: border-box;
   -webkit-appearance: none; appearance: none; cursor: pointer; outline: none;
 }
 .stem-slot option {
-  font-size: 24px;
+  font-size: 28px;
   font-family: "Noto Serif TC", "PMingLiU", serif;
   font-weight: 700;
   color: #1D3147;
@@ -1567,7 +1567,7 @@
 .stem-slot:not(.empty) {
   display: grid;
   place-items: center;
-  height: 30px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -1702,7 +1702,7 @@
 .stem-slot:not(.empty),
 .stem-slot option,
 .cell-footer b {
-  font-size: 24px !important;
+  font-size: 28px !important;
 }
 .cell-footer .cell-dayun-num,
 .cell-footer .cell-dayun-dash {
