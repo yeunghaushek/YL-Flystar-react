@@ -170,12 +170,50 @@ export default function AuspiciousChainFishbone({ component, compact = false, fi
   const viewportRef = useRef(null);
   const transformRef = useRef({ x: 0, y: 0, scale: 1 });
   const dragRef = useRef(null);
+  const pointersRef = useRef(new Map());
+  const pinchRef = useRef(null);
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
   const [panning, setPanning] = useState(false);
 
   const applyTransform = (next) => {
     transformRef.current = next;
     setTransform(next);
+  };
+
+  const beginPinch = (el) => {
+    const pts = [...pointersRef.current.values()];
+    if (pts.length < 2 || !el) return;
+    const [a, b] = pts;
+    const rect = el.getBoundingClientRect();
+    const mx = (a.x + b.x) / 2 - rect.left;
+    const my = (a.y + b.y) / 2 - rect.top;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const { x, y, scale } = transformRef.current;
+    pinchRef.current = {
+      dist0: dist,
+      scale0: scale,
+      cx: (mx - x) / scale,
+      cy: (my - y) / scale,
+    };
+    dragRef.current = null;
+    setPanning(false);
+  };
+
+  const updatePinch = (el) => {
+    const pinch = pinchRef.current;
+    const pts = [...pointersRef.current.values()];
+    if (!pinch || pts.length < 2 || !el) return;
+    const [a, b] = pts;
+    const rect = el.getBoundingClientRect();
+    const mx = (a.x + b.x) / 2 - rect.left;
+    const my = (a.y + b.y) / 2 - rect.top;
+    const dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nextScale = clampScale(pinch.scale0 * (dist / pinch.dist0));
+    applyTransform({
+      x: mx - pinch.cx * nextScale,
+      y: my - pinch.cy * nextScale,
+      scale: nextScale,
+    });
   };
 
   // 換結構或尺寸變化時：左右置中、上下置頂，並依寬度 fit
@@ -234,8 +272,19 @@ export default function AuspiciousChainFishbone({ component, compact = false, fi
   const tallViewport = fit === "scroll";
 
   const onPointerDown = (event) => {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.button !== 0 && event.pointerType === "mouse") return;
+    event.preventDefault();
+    const el = event.currentTarget;
+    try {
+      el.setPointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size >= 2) {
+      beginPinch(el);
+      return;
+    }
     dragRef.current = {
       pointerId: event.pointerId,
       lastX: event.clientX,
@@ -245,6 +294,14 @@ export default function AuspiciousChainFishbone({ component, compact = false, fi
   };
 
   const onPointerMove = (event) => {
+    if (!pointersRef.current.has(event.pointerId)) return;
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointersRef.current.size >= 2) {
+      event.preventDefault();
+      if (!pinchRef.current) beginPinch(event.currentTarget);
+      updatePinch(event.currentTarget);
+      return;
+    }
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const dx = event.clientX - drag.lastX;
@@ -256,10 +313,21 @@ export default function AuspiciousChainFishbone({ component, compact = false, fi
   };
 
   const endPan = (event) => {
+    pointersRef.current.delete(event.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setPanning(false);
+    if (drag && drag.pointerId === event.pointerId) {
+      dragRef.current = null;
+      setPanning(false);
+    }
+    // 剩一指：改為平移
+    if (pointersRef.current.size === 1 && !dragRef.current) {
+      const [id, pt] = pointersRef.current.entries().next().value;
+      dragRef.current = { pointerId: id, lastX: pt.x, lastY: pt.y };
+      setPanning(true);
+    }
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
     } catch {
