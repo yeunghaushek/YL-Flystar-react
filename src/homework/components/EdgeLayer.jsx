@@ -41,13 +41,16 @@ export default function EdgeLayer({
             );
           })}
         </g>
-        <path
-          className="draft-edge"
-          d={draft?.d || ""}
-          hidden={!draft?.d}
-          markerEnd={draft?.kind ? `url(#arrow-${draft.kind})` : undefined}
-          style={draft?.kind ? { stroke: INK[draft.kind] } : undefined}
-        />
+        {(Array.isArray(draft) ? draft : draft?.d ? [draft] : []).map((d, i) => (
+          <path
+            key={`draft-${i}`}
+            className="draft-edge"
+            d={d?.d || ""}
+            hidden={!d?.d}
+            markerEnd={d?.kind ? `url(#arrow-${d.kind})` : undefined}
+            style={d?.kind ? { stroke: INK[d.kind] } : undefined}
+          />
+        ))}
       </svg>
       <svg className="stroke-layer" width={canvasW} height={canvasH} aria-hidden="true">
         <g>

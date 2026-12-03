@@ -24,9 +24,54 @@ function menuLabel(title) {
   return title.replace(/^十二宮/, "");
 }
 
+function isPalaceMenu(title) {
+  return title === "宮位" || title === "化祿宮位" || title === "化權宮位"
+    || title === "化出-祿宮" || title === "化出-權宮";
+}
+
+const HUA_OUT_TITLES = new Set(["化祿宮位", "化權宮位", "自化祿", "自化權"]);
+const JI_REPEAT_TITLES = new Set(["自化忌", "重複"]);
+
 function isDirectPick(group) {
   return group.title === "大運" || group.title === "其他標記"
     || (group.items.length === 1 && group.items[0]?.type === "dayun-oval");
+}
+
+/** 化祿／化權／自化祿／自化權 →「化出」；自化忌／重複 →「結束」 */
+function buildToolbarMenus(groups) {
+  const menus = [];
+  let huaOutInserted = false;
+  let jiRepeatInserted = false;
+  groups.forEach((group) => {
+    if (HUA_OUT_TITLES.has(group.title)) {
+      if (!huaOutInserted) {
+        menus.push({
+          kind: "hua-out",
+          title: "化出",
+          luPalaces: groups.find((g) => g.title === "化祿宮位")?.items || [],
+          quanPalaces: groups.find((g) => g.title === "化權宮位")?.items || [],
+          selfLu: groups.find((g) => g.title === "自化祿")?.items?.[0] || { label: "祿", type: "self-change-green" },
+          selfQuan: groups.find((g) => g.title === "自化權")?.items?.[0] || { label: "權", type: "self-change-red" },
+        });
+        huaOutInserted = true;
+      }
+      return;
+    }
+    if (JI_REPEAT_TITLES.has(group.title)) {
+      if (!jiRepeatInserted) {
+        menus.push({
+          kind: "ji-repeat",
+          title: "結束",
+          selfJi: groups.find((g) => g.title === "自化忌")?.items?.[0] || { label: "自化忌出", type: "self-change-ji" },
+          repeat: groups.find((g) => g.title === "重複")?.items?.[0] || { label: "(重複)", type: "palace-repeat" },
+        });
+        jiRepeatInserted = true;
+      }
+      return;
+    }
+    menus.push({ kind: "group", group });
+  });
+  return menus;
 }
 
 export default function ElementTopBar({
@@ -41,6 +86,10 @@ export default function ElementTopBar({
   onOpenRecords,
   canDelete = false,
   onDelete,
+  selectBoxArmed = false,
+  onToggleSelectBox,
+  highlightType = null,
+  highlightActive = false,
   cleanView,
   onCleanView,
   focusDraw = false,
@@ -49,8 +98,11 @@ export default function ElementTopBar({
   const [openTitle, setOpenTitle] = useState(null);
   const rootRef = useRef(null);
   const groups = (PALETTES[active] || []).filter((g) => g.title !== "天干");
+  const menus = buildToolbarMenus(groups);
   const centerMenus = openTitle === "宮位" || openTitle === "星曜" || openTitle === "四化"
-    || openTitle === "十二宮宮名";
+    || openTitle === "十二宮宮名" || openTitle === "化祿宮位" || openTitle === "化權宮位"
+    || openTitle === "化出" || openTitle === "化出-祿宮" || openTitle === "化出-權宮"
+    || openTitle === "結束";
 
   useEffect(() => {
     if (!openTitle) return undefined;
@@ -58,7 +110,7 @@ export default function ElementTopBar({
       const t = e.target;
       // 點在選單／面板／方向泡泡外才關閉
       if (rootRef.current?.contains(t)) return;
-      if (t?.closest?.(".dir-bubble, .pick-bubble")) return;
+      if (t?.closest?.(".dir-bubble, .pick-bubble, .star-palace-bubble")) return;
       setOpenTitle(null);
     };
     const onKey = (e) => {
@@ -145,7 +197,173 @@ export default function ElementTopBar({
       </div>
 
       <div className="etb-menus" role="menubar" aria-label="元素選單">
-        {groups.map((group) => {
+        <button
+          type="button"
+          className={`etb-trigger etb-select-box${selectBoxArmed ? " active" : ""}`}
+          title={selectBoxArmed ? "框選中（再按關閉）" : "框選"}
+          aria-label="框選"
+          aria-pressed={selectBoxArmed}
+          onClick={() => onToggleSelectBox?.()}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 6V4h2" />
+            <path d="M18 4h2v2" />
+            <path d="M20 18v2h-2" />
+            <path d="M6 20H4v-2" />
+            <rect x="7" y="7" width="10" height="10" rx="1" strokeDasharray="3 2" />
+          </svg>
+        </button>
+        {menus.map((menu) => {
+          if (menu.kind === "ji-repeat") {
+            const open = openTitle === "結束";
+            return (
+              <div key="結束" className={`etb-menu${open ? " open" : ""}`}>
+                <button
+                  type="button"
+                  className={`etb-trigger${open ? " active" : ""}`}
+                  aria-haspopup="true"
+                  aria-expanded={open}
+                  onClick={() => setOpenTitle(open ? null : "結束")}
+                >
+                  結束
+                  <span className="etb-caret" aria-hidden="true">▾</span>
+                </button>
+                {open ? (
+                  <div className="etb-panel etb-xl etb-ji-repeat" role="menu">
+                    <div className="etb-panel-title">結束</div>
+                    <div className="etb-items etb-items-ji-repeat">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`etb-item type-self-change-ji${placeItem?.type === "self-change-ji" ? " armed" : ""}`}
+                        onClick={() => {
+                          onPick(menu.selfJi);
+                          setOpenTitle(null);
+                        }}
+                      >
+                        自化忌
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`etb-item type-palace-repeat${placeItem?.type === "palace-repeat" ? " armed" : ""}`}
+                        onClick={() => {
+                          onPick(menu.repeat);
+                          setOpenTitle(null);
+                        }}
+                      >
+                        重複
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
+
+          if (menu.kind === "hua-out") {
+            const openChoice = openTitle === "化出";
+            const openLu = openTitle === "化出-祿宮";
+            const openQuan = openTitle === "化出-權宮";
+            const open = openChoice || openLu || openQuan;
+            const palaceItems = openLu ? menu.luPalaces : openQuan ? menu.quanPalaces : null;
+            const palaceTitle = openLu ? "化祿" : openQuan ? "化權" : "";
+            return (
+              <div key="化出" className={`etb-menu${open ? " open" : ""}`}>
+                <button
+                  type="button"
+                  className={`etb-trigger${open ? " active" : ""}`}
+                  aria-haspopup="true"
+                  aria-expanded={open}
+                  onClick={() => setOpenTitle(open ? null : "化出")}
+                >
+                  化出
+                  <span className="etb-caret" aria-hidden="true">▾</span>
+                </button>
+                {openChoice ? (
+                  <div className="etb-panel etb-xl etb-hua-out" role="menu">
+                    <div className="etb-panel-title">化出</div>
+                    <div className="etb-items etb-items-hua-out">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="etb-item type-chain-palace-red"
+                        onClick={() => setOpenTitle("化出-權宮")}
+                      >
+                        化權
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="etb-item type-chain-palace-green"
+                        onClick={() => setOpenTitle("化出-祿宮")}
+                      >
+                        化祿
+                      </button>
+                      <span className="row-break" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`etb-item type-self-change-red${placeItem?.type === "self-change-red" ? " armed" : ""}`}
+                        onClick={() => {
+                          onPick(menu.selfQuan);
+                          setOpenTitle(null);
+                        }}
+                      >
+                        自化權
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={`etb-item type-self-change-green${placeItem?.type === "self-change-green" ? " armed" : ""}`}
+                        onClick={() => {
+                          onPick(menu.selfLu);
+                          setOpenTitle(null);
+                        }}
+                      >
+                        自化祿
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                {palaceItems ? (
+                  <div className="etb-panel etb-xl cols-4" role="menu">
+                    <div className="etb-panel-title">
+                      <button type="button" className="etb-back" onClick={() => setOpenTitle("化出")}>‹ 化出</button>
+                      {" · "}
+                      {palaceTitle}宮位
+                    </div>
+                    <div className="etb-items etb-items-4 etb-items-palace">
+                      {palaceItems.map((item, idx) => {
+                        const key = `${item.type}-${item.label}-${idx}`;
+                        const armed = placeItem
+                          && placeItem.type === item.type
+                          && placeItem.label === item.label;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            role="menuitem"
+                            className={`etb-item type-${item.type}${armed ? " armed" : ""}`}
+                            title={item.displayLabel || item.label}
+                            onClick={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              onPick(item, rect);
+                              setOpenTitle(null);
+                            }}
+                          >
+                            {item.displayLabel || item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
+
+          const group = menu.group;
           const label = menuLabel(group.title);
           const direct = isDirectPick(group);
           const open = openTitle === group.title;
@@ -183,36 +401,42 @@ export default function ElementTopBar({
               </button>
               {open ? (
                 <div
-                  className={`etb-panel etb-xl${group.title === "四化" || group.title === "宮位" ? " cols-4" : ""}${group.title === "星曜" ? " stars" : ""}`}
+                  className={`etb-panel etb-xl${group.title === "四化" || isPalaceMenu(group.title) ? " cols-4" : ""}${group.title === "星曜" ? " stars" : ""}${group.title === "螢光" || group.title === "高亮標示" ? " etb-hl" : ""}`}
                   role="menu"
                 >
                   <div className="etb-panel-title">{label}</div>
-                  <div className={`etb-items${group.title === "四化" || group.title === "宮位" ? " etb-items-4" : ""}${group.title === "宮位" ? " etb-items-palace" : ""}`}>
+                  <div className={`etb-items${group.title === "四化" || isPalaceMenu(group.title) ? " etb-items-4" : ""}${group.title === "宮位" ? " etb-items-palace" : ""}${group.title === "螢光" || group.title === "高亮標示" ? " etb-items-hl" : ""}`}>
                     {group.items.map((item, idx) => {
                       const key = `${item.type}-${item.label}-${item.displayLabel || ""}-${idx}`;
+                      const isHighlight = item.type?.startsWith("highlight-");
                       const armed =
-                        placeItem &&
-                        placeItem.type === item.type &&
-                        placeItem.label === item.label &&
-                        (placeItem.displayLabel || "") === (item.displayLabel || "");
+                        (isHighlight && highlightActive && highlightType === item.type)
+                        || (!isHighlight && placeItem
+                          && placeItem.type === item.type
+                          && placeItem.label === item.label
+                          && (placeItem.displayLabel || "") === (item.displayLabel || ""))
+                        || (placeItem?.type === "chain-star-palace"
+                          && item.type === "chain-star"
+                          && placeItem.starLabel === item.label);
                       const isArrow = item.type?.startsWith("free-arrow-");
-                      const useGrid = group.title === "四化" || group.title === "宮位";
+                      const useGrid = group.title === "四化" || isPalaceMenu(group.title);
                       return (
                         <Fragment key={key}>
                           {item.rowStart && !useGrid ? <span className="row-break" /> : null}
                           <button
                             type="button"
                             role="menuitem"
-                            className={`etb-item type-${item.type}${armed ? " armed" : ""}`}
-                            data-label={item.label || undefined}
+                            className={`etb-item type-${item.type}${armed ? " armed" : ""}${isHighlight ? " etb-swatch" : ""}`}
+                            data-label={isHighlight ? undefined : (item.label || undefined)}
                             title={item.displayLabel || item.label}
+                            aria-label={item.displayLabel || item.label}
                             onClick={(e) => {
                               const rect = e.currentTarget.getBoundingClientRect();
                               onPick(item, rect);
                               setOpenTitle(null);
                             }}
                           >
-                            {isArrow ? <MiniArrow item={item} /> : item.displayLabel || item.label}
+                            {isArrow ? <MiniArrow item={item} /> : isHighlight ? null : (item.displayLabel || item.label)}
                           </button>
                         </Fragment>
                       );

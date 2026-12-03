@@ -6,6 +6,9 @@ export const CANVAS_ZIWEI = { w: 940, h: ZIWEI_FRAME.top + ZIWEI_FRAME.h + 40 };
 export const CANVAS_FREE = { w: 1600, h: 1200 };
 /** 100% = 完整命盤入鏡 */
 export const ZIWEI_FIT_BOOST = 1;
+/** 手機／窄屏：自由畫布以約此寬度入鏡（勿塞進整張 1600，否則元素過細） */
+export const MOBILE_FREE_FOCUS_W = 520;
+export const MOBILE_VP_MAX = 760;
 export const VIEW_FOCUS = {
   x: ZIWEI_FRAME.left + ZIWEI_FRAME.w / 2,
   y: ZIWEI_FRAME.top + ZIWEI_FRAME.h / 2,
@@ -20,6 +23,9 @@ export const SECTION_NAMES = {
   auspicious: "吉化串連",
   inauspicious: "凶化串連",
 };
+
+/** 目前開放選擇的分頁（凶化串連暫不開放） */
+export const SELECTABLE_SECTIONS = ["ziwei", "auspicious"];
 
 export const palaces = ["命宮", "兄弟宮", "夫妻宮", "子女宮", "財帛宮", "疾厄宮", "遷移宮", "交友宮", "事業宮", "田宅宮", "福德宮", "父母宮"];
 export const palaceShort = ["命", "兄", "夫", "子", "財", "疾", "遷", "友", "事", "田", "福", "父", "生"].map((label) => ({
@@ -292,21 +298,14 @@ export const PALETTES = {
     group("大運", [{ label: "大運", type: "dayun-oval" }]),
   ],
   auspicious: [
+    group("化祿宮位", palaceShort, "chain-palace-green"),
+    group("化權宮位", palaceShort, "chain-palace-red"),
     group("星曜", starShort.map((label) => ({ label, rowStart: label === "陰" || label === "曲" })), "chain-star"),
-    group("主幹宮位", palaceShort, "chain-palace"),
-    group("祿權宮位", palaceShort, "chain-palace-pick"),
-    group("自化標記", [
-      { label: "權", displayLabel: "權↖", type: "self-change-red" },
-      { label: "祿", displayLabel: "祿↗", type: "self-change-green" },
-    ]),
-    group("箭頭", [
-      arrowItem("black", "right", "→", "黑 →"),
-      arrowItem("black", "down", "↓", "黑 ↓"),
-      arrowItem("black", "elbow", "↳", "黑直角"),
-      arrowItem("black", "loop", "↺", "循環"),
-    ]),
-    group("文字", ["自化忌"], "chain-label"),
-    group("高亮標示", [
+    group("自化祿", [{ label: "祿", type: "self-change-green" }]),
+    group("自化權", [{ label: "權", type: "self-change-red" }]),
+    group("自化忌", [{ label: "自化忌出", type: "self-change-ji" }]),
+    group("重複", [{ label: "(重複)", type: "palace-repeat" }]),
+    group("螢光", [
       { label: "黃色螢光", type: "highlight-yellow" },
       { label: "紫色螢光", type: "highlight-purple" },
       { label: "橙色螢光", type: "highlight-orange" },
@@ -392,6 +391,8 @@ export const blankWorkspace = () => ({
   edges: [],
   strokes: [],
   zoom: 1,
+  panX: 0,
+  panY: 0,
   snap: false,
   lineKind: "black",
   lineStyle: "straight",

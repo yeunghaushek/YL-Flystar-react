@@ -4,7 +4,10 @@ import {
   CHART_STAR_FS,
   DIRS,
   SECTION_NAMES,
+  SELECTABLE_SECTIONS,
   STAR_SLOT,
+  MOBILE_FREE_FOCUS_W,
+  MOBILE_VP_MAX,
   ZIWEI_FIT_BOOST,
   attachSihuaToStar,
   blankWorkspace,
@@ -16,6 +19,7 @@ import {
   hitPalaceCell,
   isSihuaType,
   palaceBoxByKey,
+  palaceShort,
   reflowAllStars,
   reflowSihuaOnStar,
   reflowStarsInCell,
@@ -27,14 +31,29 @@ import { loadState, normalizeWorkspace, safeClone, saveState } from "./storage";
 import {
   attachedArrowFor,
   branchColor,
+  claimHuaAroundStar,
   clampNode,
+  hasBoundHostPalace,
+  hasBoundHostStar,
+  huaSlotRect,
   isBranchPalace,
   isCircleType,
+  isPalaceAttachedMark,
+  isWithinHuaHorizontalRange,
+  isWithinPalaceHorizontalRange,
   itemKey,
+  listClaimableHua,
   loopTopLen,
+  nearestChainStarAt,
+  nearestPalaceForSelf,
   nearestStar,
+  nextStarBelow,
   nodeDefaults,
   pointInPoly,
+  reflowHuaAroundStar,
+  reflowSelfAroundPalace,
+  selfChangeSlotRect,
+  syncAttachedDownArrows,
   syncAutoBranchEdges,
   trackPointer,
   uid,
@@ -48,6 +67,17 @@ import HelpDialog from "./components/HelpDialog";
 
 function emptySel() {
   return { nodes: new Set(), edges: new Set(), strokes: new Set() };
+}
+
+/** 吉化：星曜在黑圓宮位正上方，以宮位中心為錨 */
+function layoutStarPalaceStamp(starLabel, palaceLabel, cx, cy) {
+  const palace = nodeDefaults({ type: "chain-palace", label: palaceLabel }, 0, 0);
+  palace.x = cx - palace.w / 2;
+  palace.y = cy - palace.h / 2;
+  const star = nodeDefaults({ type: "chain-star", label: starLabel }, 0, 0);
+  star.x = palace.x + (palace.w - star.w) / 2;
+  star.y = palace.y - star.h - 2;
+  return { palace, star };
 }
 
 export default function HomeworkApp() {
@@ -68,6 +98,7 @@ export default function HomeworkApp() {
   const boardRef = useRef(null);
   const shellRef = useRef(null);
   const editingIdRef = useRef(null);
+  const selectBoxArmedRef = useRef(false);
 
   const [, setRev] = useState(0);
   const refresh = useCallback(() => setRev((n) => n + 1), []);
@@ -76,6 +107,8 @@ export default function HomeworkApp() {
   const [search, setSearch] = useState("");
   const [tool, setToolState] = useState("select");
   const [lassoOn, setLassoOn] = useState(false);
+  /** 工具列「框選」模式：開著時空白拖曳拉框，否則平移 */
+  const [selectBoxArmed, setSelectBoxArmed] = useState(false);
   const [placeItem, setPlaceItem] = useState(null);
   const [highlightType, setHighlightType] = useState("highlight-yellow");
   const [cleanView, setCleanView] = useState(false);
@@ -92,6 +125,7 @@ export default function HomeworkApp() {
   const [lassoPts, setLassoPts] = useState(null);
   const [pickBubble, setPickBubble] = useState(null);
   const [dirBubble, setDirBubble] = useState(null);
+  const [starPalaceBubble, setStarPalaceBubble] = useState(null);
   const [confirmPop, setConfirmPop] = useState(null);
   const [stemDropCell, setStemDropCell] = useState(null);
   const [editingId, setEditingId] = useState(null);
@@ -168,17 +202,29 @@ export default function HomeworkApp() {
     const vh = vp.clientHeight - 16;
     if (vw <= 0 || vh <= 0) return 1;
     const { w, h } = canvasSize(stateRef.current.active);
-    if (stateRef.current.active !== "ziwei") return vw / w;
-    // 100% = 完整命盤（整張紙）剛好放入視窗
+    if (stateRef.current.active !== "ziwei") {
+      const base = vw / w;
+      // 手機：放大預設，以 focus 寬入鏡，可左右拖看其餘
+      if (vw <= MOBILE_VP_MAX) return Math.max(base, vw / MOBILE_FREE_FOCUS_W);
+      return base;
+    }
+    // 100% = 完整命盤（整張紙）剛好放入視窗（手機亦完整入鏡，勿放大以免走位）
     return Math.min(vw / w, vh / h) * ZIWEI_FIT_BOOST;
+  }
+
+  function applyPanDom(panX = 0, panY = 0) {
+    if (!sizerRef.current) return;
+    sizerRef.current.style.transform = `translate(${panX}px, ${panY}px)`;
   }
 
   function applyZoomDom(z) {
     const { w, h } = canvasSize(stateRef.current.active);
+    const cur = workspace();
     if (boardRef.current) boardRef.current.style.transform = `scale(${z})`;
     if (sizerRef.current) {
       sizerRef.current.style.width = `${w * z}px`;
       sizerRef.current.style.height = `${h * z}px`;
+      applyPanDom(cur.panX || 0, cur.panY || 0);
     }
     const fit = zoomFitRef.current || fitScale() || 1;
     setZoomPct(`${Math.round((z / fit) * 100)}%`);
@@ -194,11 +240,62 @@ export default function HomeworkApp() {
     refresh();
   }
 
+  function clampZoomValue(value) {
+    const fit = fitScale() || 1;
+    return Math.min(fit * 3, Math.max(fit * 0.35, Math.round(value * 1000) / 1000));
+  }
+
+  /**
+   * 以畫面座標為錨點縮放。
+   * sizer = translate(pan) + 尺寸 w*z；board = scale(z)。
+   * margin:auto 會隨寬度改 layout，故量測縮放前後 sizer 位置再補償 pan。
+   */
+  function zoomTowardClient(clientX, clientY, nextZoom, { persistAfter = false, soft = true } = {}) {
+    const curWs = workspace();
+    const sizer = sizerRef.current;
+    const board = boardRef.current;
+    if (!sizer || !board) return;
+    const z0 = curWs.zoom || 1;
+    const z1 = clampZoomValue(nextZoom);
+    if (Math.abs(z1 - z0) < 1e-6) return;
+
+    sizer.style.transition = "none";
+    const rect0 = sizer.getBoundingClientRect();
+    const cx = (clientX - rect0.left) / z0;
+    const cy = (clientY - rect0.top) / z0;
+
+    const fit = fitScale();
+    zoomFitRef.current = fit;
+    curWs.zoom = z1;
+    const { w, h } = canvasSize(stateRef.current.active);
+    board.style.transform = `scale(${z1})`;
+    sizer.style.width = `${w * z1}px`;
+    sizer.style.height = `${h * z1}px`;
+    // 先維持舊 pan，讓 margin:auto 重排後再量
+    applyPanDom(curWs.panX || 0, curWs.panY || 0);
+    void sizer.offsetWidth;
+
+    const rect1 = sizer.getBoundingClientRect();
+    const dx = clientX - (rect1.left + cx * z1);
+    const dy = clientY - (rect1.top + cy * z1);
+    curWs.panX = (curWs.panX || 0) + dx;
+    curWs.panY = (curWs.panY || 0) + dy;
+    applyPanDom(curWs.panX, curWs.panY);
+    if (!soft) setZoomPct(`${Math.round((z1 / fit) * 100)}%`);
+
+    if (persistAfter) persist();
+    if (!soft) refresh();
+  }
+
   function fitZiweiFrame() {
     const vp = viewportRef.current;
     const sizer = sizerRef.current;
     if (!vp || !sizer) return;
     sizer.style.transition = "none";
+    const cur = workspace();
+    cur.panX = 0;
+    cur.panY = 0;
+    applyPanDom(0, 0);
     if (stateRef.current.active !== "ziwei") {
       setZoom(fitScale());
       void sizer.offsetWidth;
@@ -230,6 +327,9 @@ export default function HomeworkApp() {
   }
 
   function addNode(item, x = null, y = null, centered = false) {
+    if (item.type === "chain-star-palace") {
+      return addStarPalaceStamp(item, x, y);
+    }
     let nextItem = item;
     const pick = item.type === "chain-palace-pick";
     if (pick) nextItem = { ...item, type: "chain-palace-green" };
@@ -242,19 +342,44 @@ export default function HomeworkApp() {
     const slot = board.nodes.length % 20;
     const autoX = Math.max(30, Math.min(CANVAS_W - 180, viewLeft + 90 + (slot % 5) * 150));
     const autoY = Math.max(30, Math.min(CANVAS_H - 100, viewTop + 90 + Math.floor(slot / 5) * 78));
+    const isHua = st.active === "auspicious"
+      && (nextItem.type === "chain-palace-green" || nextItem.type === "chain-palace-red");
+    const isSelf = st.active === "auspicious"
+      && isPalaceAttachedMark(nextItem.type);
+    // 僅當落點在星曜左上／右上才吸附；否則自由 stamp
+    const hostStar = isHua
+      ? nearestChainStarAt(board, x ?? autoX, y ?? autoY, nextItem.type)
+      : null;
+    const hostPalace = isSelf
+      ? nearestPalaceForSelf(board, x ?? autoX, y ?? autoY, nextItem.type)
+      : null;
     pushHistory();
     const node = nodeDefaults(nextItem, x ?? autoX, y ?? autoY);
     if (centered && x !== null && y !== null) {
       node.x = x - node.w / 2;
       node.y = y - node.h / 2;
     }
-    clampNode(node, CANVAS_W, CANVAS_H);
-    board.nodes.push(node);
-    if (node.type === "chain-palace" && st.active !== "ziwei" && autoArrows) {
-      board.nodes.push(attachedArrowFor(node, st.active, CANVAS_W, CANVAS_H));
+    if (hostStar) {
+      node.hostStar = hostStar.id;
+      board.nodes.push(node);
+      reflowHuaAroundStar(board, hostStar.id, CANVAS_W, CANVAS_H);
+    } else if (hostPalace) {
+      node.hostPalace = hostPalace.id;
+      const slot = selfChangeSlotRect(hostPalace, nextItem.type);
+      node.x = slot.x;
+      node.y = slot.y;
+      node.w = slot.w;
+      node.h = slot.h;
+      clampNode(node, CANVAS_W, CANVAS_H);
+      board.nodes.push(node);
+    } else {
+      clampNode(node, CANVAS_W, CANVAS_H);
+      board.nodes.push(node);
     }
     if (isBranchPalace(node) && !autoArrows) node.autoEdgeOff = true;
     syncAutoBranchEdges(board);
+    // 黑圓向下箭：僅當下方已有星時由 sync 建立
+    syncAttachedDownArrows(board, st.active, CANVAS_W, CANVAS_H);
     selRef.current = { nodes: new Set([node.id]), edges: new Set(), strokes: new Set() };
     refresh();
     persist();
@@ -262,6 +387,37 @@ export default function HomeworkApp() {
       requestAnimationFrame(() => openPickBubble(node.id));
     }
     return node;
+  }
+
+  function addStarPalaceStamp(item, x = null, y = null) {
+    const st = stateRef.current;
+    const board = workspace();
+    const { w: CANVAS_W, h: CANVAS_H } = canvasSize(st.active);
+    const vp = viewportRef.current;
+    const viewLeft = (vp?.scrollLeft || 0) / (board.zoom || 1);
+    const viewTop = (vp?.scrollTop || 0) / (board.zoom || 1);
+    const slot = board.nodes.length % 20;
+    const cx = x ?? Math.max(30, Math.min(CANVAS_W - 180, viewLeft + 90 + (slot % 5) * 150));
+    const cy = y ?? Math.max(30, Math.min(CANVAS_H - 100, viewTop + 90 + Math.floor(slot / 5) * 78));
+    pushHistory();
+    const { palace, star } = layoutStarPalaceStamp(item.starLabel || item.label, item.palaceLabel, cx, cy);
+    clampNode(palace, CANVAS_W, CANVAS_H);
+    star.x = palace.x + (palace.w - star.w) / 2;
+    star.y = palace.y - star.h - 2;
+    clampNode(star, CANVAS_W, CANVAS_H);
+    star.stampWith = palace.id;
+    palace.stampWith = star.id;
+    board.nodes.push(palace, star);
+    // 先放的化祿／化權若未掛星且在此星左上／右上，一併掛上（已掛星的不會被吸走）
+    claimHuaAroundStar(board, star, CANVAS_W, CANVAS_H);
+    // 不預設向下箭；等下方再有星時由 sync 自動生成
+    reflowSelfAroundPalace(board, palace.id, CANVAS_W, CANVAS_H);
+    syncAutoBranchEdges(board);
+    syncAttachedDownArrows(board, st.active, CANVAS_W, CANVAS_H);
+    selRef.current = { nodes: new Set([palace.id, star.id]), edges: new Set(), strokes: new Set() };
+    refresh();
+    persist();
+    return palace;
   }
 
   function openPickBubble(nodeId) {
@@ -405,6 +561,7 @@ export default function HomeworkApp() {
 
   function switchSection(section) {
     if (!SECTION_NAMES[section] || section === stateRef.current.active) return;
+    if (!SELECTABLE_SECTIONS.includes(section)) return;
     stateRef.current.active = section;
     selRef.current = emptySel();
     connectStartRef.current = null;
@@ -863,6 +1020,9 @@ export default function HomeworkApp() {
     const { w: CANVAS_W, h: CANVAS_H } = canvasSize(stateRef.current.active);
     const moving = new Set(selRef.current.nodes);
     board.nodes.forEach((n) => { if (n.attachedTo && moving.has(n.attachedTo)) moving.add(n.id); });
+    // 星＋黑圓 stamp 一組拖
+    board.nodes.forEach((n) => { if (n.stampWith && moving.has(n.stampWith)) moving.add(n.id); });
+    board.nodes.forEach((n) => { if (n.attachedTo && moving.has(n.attachedTo)) moving.add(n.id); });
     const movingNodes = board.nodes.filter((n) => moving.has(n.id));
     const movingStrokes = board.strokes.filter((st) => selRef.current.strokes.has(st.id));
     const origins = new Map(movingNodes.map((n) => [n.id, { x: n.x, y: n.y }]));
@@ -896,12 +1056,70 @@ export default function HomeworkApp() {
         commitSihuaDrags(movedSihua);
         commitDayunDrags(movedDayun);
         commitPalaceDrags(movedPalace);
+        if (stateRef.current.active === "auspicious") {
+          // 拖星後：已掛該星的化祿／化權回 45°；未掛星的才可被吸走
+          const chainStars = movingNodes.filter((n) => n.type === "chain-star");
+          chainStars.forEach((star) => {
+            claimHuaAroundStar(board, star, CANVAS_W, CANVAS_H);
+            reflowHuaAroundStar(board, star.id, CANVAS_W, CANVAS_H);
+          });
+          // 拖化祿／化權：仍在預設橫向範圍內才 stick；出界則脫離
+          const movedHua = movingNodes.filter((n) => isBranchPalace(n));
+          const touchedHosts = new Set();
+          movedHua.forEach((hua) => {
+            if (hasBoundHostStar(hua, board)) {
+              const host = board.nodes.find((s) => s.id === hua.hostStar && s.type === "chain-star");
+              const count = board.nodes.filter((n) => n.type === hua.type && n.hostStar === hua.hostStar).length;
+              if (host && isWithinHuaHorizontalRange(host, hua, count)) {
+                touchedHosts.add(hua.hostStar);
+                return;
+              }
+              delete hua.hostStar;
+            }
+            const cx = hua.x + hua.w / 2;
+            const cy = hua.y + hua.h / 2;
+            const host = nearestChainStarAt(board, cx, cy, hua.type);
+            if (host) {
+              const count = board.nodes.filter((n) => n.type === hua.type && n.hostStar === host.id).length + 1;
+              if (isWithinHuaHorizontalRange(host, hua, count)) {
+                hua.hostStar = host.id;
+                touchedHosts.add(host.id);
+              }
+            }
+          });
+          touchedHosts.forEach((starId) => reflowHuaAroundStar(board, starId, CANVAS_W, CANVAS_H));
+          // 拖黑圓宮：自化跟外緣 35° 重定位
+          movingNodes.filter((n) => n.type === "chain-palace")
+            .forEach((p) => reflowSelfAroundPalace(board, p.id, CANVAS_W, CANVAS_H));
+          // 拖自化／重複：仍在宮位橫向範圍內才 stick；出界則脫離
+          const movedSelf = movingNodes.filter((n) => isPalaceAttachedMark(n.type));
+          const touchedPalaces = new Set();
+          movedSelf.forEach((sc) => {
+            const cx = sc.x + sc.w / 2;
+            if (hasBoundHostPalace(sc, board)) {
+              const host = board.nodes.find((p) => p.id === sc.hostPalace && p.type === "chain-palace");
+              if (host && isWithinPalaceHorizontalRange(host, cx)) {
+                touchedPalaces.add(sc.hostPalace);
+                return;
+              }
+              delete sc.hostPalace;
+            }
+            const cy = sc.y + sc.h / 2;
+            const host = nearestPalaceForSelf(board, cx, cy, sc.type);
+            if (host && isWithinPalaceHorizontalRange(host, cx)) {
+              sc.hostPalace = host.id;
+              touchedPalaces.add(host.id);
+            }
+          });
+          touchedPalaces.forEach((pid) => reflowSelfAroundPalace(board, pid, CANVAS_W, CANVAS_H));
+          syncAttachedDownArrows(board, "auspicious", CANVAS_W, CANVAS_H);
+          syncAutoBranchEdges(board);
+        }
         persist();
       } else if (!event.shiftKey && !event.metaKey && !event.ctrlKey) {
         const n = workspace().nodes.find((x) => x.id === id);
         if (n && n.type === "textbox") { startTextEdit(id); return; }
-        if (n && stateRef.current.active === "auspicious" && (n.type === "chain-palace-green" || n.type === "chain-palace-red")) openPickBubble(n.id);
-        else if (n && /^free-arrow-(black|red)-/.test(n.type)) openPickBubble(n.id);
+        if (n && /^free-arrow-(black|red)-/.test(n.type)) openPickBubble(n.id);
       }
       refresh();
     });
@@ -1071,6 +1289,67 @@ export default function HomeworkApp() {
     }, () => { if (recorded) persist(); });
   }
 
+  /** 空白處拖曳：translate 平移整個 layout（不依賴捲軸，左右／上下都行） */
+  function startPan(event) {
+    if (lassoOn) {
+      startLasso(event);
+      return;
+    }
+    const vp = viewportRef.current;
+    const sizer = sizerRef.current;
+    if (!vp || !sizer) return;
+    event.preventDefault();
+    connectStartRef.current = null;
+    const cur = workspace();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const originPanX = cur.panX || 0;
+    const originPanY = cur.panY || 0;
+    let moved = false;
+    const prevCursor = vp.style.cursor;
+    vp.style.cursor = "grabbing";
+    sizer.style.transition = "none";
+    trackPointer((e) => {
+      e.preventDefault?.();
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.hypot(dx, dy) > 3) moved = true;
+      // 跟手方向：拖哪邊，畫布往哪邊移
+      const panX = originPanX + dx;
+      const panY = originPanY + dy;
+      cur.panX = panX;
+      cur.panY = panY;
+      applyPanDom(panX, panY);
+    }, () => {
+      vp.style.cursor = prevCursor;
+      sizer.style.transition = "";
+      if (!moved) {
+        if (!(event.shiftKey || event.ctrlKey || event.metaKey)) {
+          selRef.current = emptySel();
+          refresh();
+        }
+      } else {
+        persist();
+        refresh();
+      }
+    });
+  }
+
+  function setSelectBoxMode(on) {
+    selectBoxArmedRef.current = !!on;
+    setSelectBoxArmed(!!on);
+  }
+
+  function toggleSelectBoxMode() {
+    const next = !selectBoxArmedRef.current;
+    setSelectBoxMode(next);
+    if (next) {
+      setTool("select");
+      setPlaceItem(null);
+      setGhost(null);
+    }
+  }
+
   function startMarquee(event) {
     if (lassoOn) {
       startLasso(event);
@@ -1101,7 +1380,12 @@ export default function HomeworkApp() {
       setMarquee(null);
       const p = pointerToCanvas(e);
       if (moved) {
-        const r = { x1: Math.min(p.x, start.x), y1: Math.min(p.y, start.y), x2: Math.max(p.x, start.x), y2: Math.max(p.y, start.y) };
+        const r = {
+          x1: Math.min(p.x, start.x),
+          y1: Math.min(p.y, start.y),
+          x2: Math.max(p.x, start.x),
+          y2: Math.max(p.y, start.y),
+        };
         const next = base || emptySel();
         const board = workspace();
         board.nodes.forEach((n) => {
@@ -1267,14 +1551,20 @@ export default function HomeworkApp() {
       pushHistory();
       board.strokes.push(stroke);
       refresh();
-      trackPointer((e) => { addPoint(e); refresh(); }, () => { persist(); refresh(); });
+      trackPointer((e) => { addPoint(e); refresh(); }, () => {
+        // 畫一筆後回歸普通 mode，方便拖畫面
+        setTool("select");
+        persist();
+        refresh();
+      });
       return;
     }
     if (t.closest(".board-node") || t.closest("input, select, button, [data-stem-slot]")) return;
     const emptyArea = t === event.currentTarget || t.classList.contains("node-layer") || t.classList.contains("edge-layer") || t.closest(".ziwei-frame") || t.classList.contains("sheet-title");
     if (!emptyArea) return;
     if (tool !== "select") return;
-    startMarquee(event);
+    if (selectBoxArmedRef.current) startMarquee(event);
+    else startPan(event);
   }
 
   function onBoardPointerMove(event) {
@@ -1287,15 +1577,82 @@ export default function HomeworkApp() {
       return;
     }
     const p = pointerToCanvas(event);
+    const board = workspace();
+    const { w, h } = canvasSize(stateRef.current.active);
+
+    // 星＋黑圓 stamp：預設無向下箭；僅下方已有星時才 preview 箭
+    if (placeItem.type === "chain-star-palace") {
+      const { palace, star } = layoutStarPalaceStamp(placeItem.starLabel || placeItem.label, placeItem.palaceLabel, p.x, p.y);
+      const pretend = { nodes: [...board.nodes, palace, star] };
+      const extras = [];
+      if (autoArrows && nextStarBelow(palace, pretend)) {
+        extras.push(attachedArrowFor(palace, "auspicious", w, h, pretend, { snapStar: false }));
+      }
+      const claimable = listClaimableHua(board, star);
+      const drafts = claimable.map((g) => ({
+        d: `M ${g.x + g.w / 2} ${g.y + g.h / 2} L ${star.x + star.w / 2} ${star.y + star.h / 2}`,
+        kind: branchColor(g) || "black",
+      }));
+      setGhost({ node: palace, extra: star, extras });
+      setDraft(drafts.length ? drafts : null);
+      return;
+    }
+
+    const isHua = stateRef.current.active === "auspicious"
+      && (placeItem.type === "chain-palace-green" || placeItem.type === "chain-palace-red");
+    if (isHua) {
+      // 只有在該星左上／右上才 preview 指向；更低則自由跟滑鼠、不指星
+      const host = nearestChainStarAt(board, p.x, p.y, placeItem.type);
+      const n = nodeDefaults(placeItem, 0, 0);
+      if (host) {
+        const same = board.nodes.filter((node) => node.type === placeItem.type && node.hostStar === host.id);
+        const slot = huaSlotRect(host, placeItem.type, same.length, same.length + 1);
+        n.x = slot.x;
+        n.y = slot.y;
+        n.hostStar = host.id;
+        setGhost({ node: n, extra: null, extras: [] });
+        setDraft({
+          d: `M ${n.x + n.w / 2} ${n.y + n.h / 2} L ${host.x + host.w / 2} ${host.y + host.h / 2}`,
+          kind: branchColor(n) || "black",
+        });
+      } else {
+        n.x = p.x - n.w / 2;
+        n.y = p.y - n.h / 2;
+        setGhost({ node: n, extra: null, extras: [] });
+        setDraft(null);
+      }
+      return;
+    }
+
+    const isSelf = stateRef.current.active === "auspicious"
+      && isPalaceAttachedMark(placeItem.type);
+    if (isSelf) {
+      const host = nearestPalaceForSelf(board, p.x, p.y, placeItem.type);
+      const n = nodeDefaults(placeItem, 0, 0);
+      if (host) {
+        const slot = selfChangeSlotRect(host, placeItem.type);
+        n.x = slot.x;
+        n.y = slot.y;
+        n.w = slot.w;
+        n.h = slot.h;
+        n.hostPalace = host.id;
+      } else {
+        n.x = p.x - n.w / 2;
+        n.y = p.y - n.h / 2;
+      }
+      setGhost({ node: n, extra: null, extras: [] });
+      setDraft(null);
+      return;
+    }
+
     const n = nodeDefaults(placeItem, 0, 0);
     n.x = p.x - n.w / 2;
     n.y = p.y - n.h / 2;
     let extra = null;
     let nextDraft = null;
     const auto = autoArrows && stateRef.current.active !== "ziwei";
-    const { w, h } = canvasSize(stateRef.current.active);
-    if (n.type === "chain-palace" && auto) extra = attachedArrowFor(n, stateRef.current.active, w, h);
-    const star = auto && isBranchPalace(n) ? nearestStar(n, workspace()) : null;
+    if (n.type === "chain-palace" && auto) extra = attachedArrowFor(n, stateRef.current.active, w, h, board);
+    const star = auto && isBranchPalace(n) ? nearestStar(n, board) : null;
     if (star) {
       nextDraft = { d: `M ${n.x + n.w / 2} ${n.y + n.h / 2} L ${star.x + star.w / 2} ${star.y + star.h / 2}`, kind: branchColor(n) };
     }
@@ -1321,17 +1678,38 @@ export default function HomeworkApp() {
       if (tool === "place" && placeItem && placeItem.baseKey === itemKey(item)) {
         setTool("select");
         setDirBubble(null);
+        setStarPalaceBubble(null);
         return;
       }
       const left = rect ? rect.right + 6 : Math.round(window.innerWidth / 2);
       const top = rect ? rect.top + rect.height / 2 : 140;
+      setStarPalaceBubble(null);
       setDirBubble({ item, left, top });
+      return;
+    }
+    // 吉化星曜：先選黑色十二宮，再星＋宮一同 stamp
+    if (item.type === "chain-star" && stateRef.current.active === "auspicious") {
+      if (
+        (tool === "place" && placeItem?.type === "chain-star-palace" && placeItem.baseKey === itemKey(item))
+        || (starPalaceBubble && itemKey(starPalaceBubble.item) === itemKey(item))
+      ) {
+        setTool("select");
+        setStarPalaceBubble(null);
+        setPlaceItem(null);
+        setGhost(null);
+        return;
+      }
+      setDirBubble(null);
+      setPlaceItem(null);
+      setGhost(null);
+      setStarPalaceBubble({ item });
       return;
     }
     if (tool === "place" && placeItem && itemKey(placeItem) === itemKey(item)) {
       setTool("select");
       return;
     }
+    setStarPalaceBubble(null);
     setPlaceItem(item);
     setToolState("place");
     setLassoOn(false);
@@ -1493,6 +1871,10 @@ export default function HomeworkApp() {
 
   useEffect(() => {
     stateRef.current = loadState();
+    // 凶化暫不開放：若上次停在凶化，回到起盤
+    if (!SELECTABLE_SECTIONS.includes(stateRef.current.active)) {
+      stateRef.current.active = "ziwei";
+    }
     const zw = stateRef.current.workspaces?.ziwei;
     if (zw) {
       reflowAllStars(zw);
@@ -1542,33 +1924,132 @@ export default function HomeworkApp() {
     if (!ready) return undefined;
     const vp = viewportRef.current;
     if (!vp) return undefined;
-    const onWheel = (event) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      event.preventDefault();
-      const fit = fitScale() || 1;
-      const cur = workspace().zoom || fit;
-      const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
-      const next = Math.min(fit * 3, Math.max(fit * 0.35, cur * factor));
-      const rect = vp.getBoundingClientRect();
-      const mx = event.clientX - rect.left + vp.scrollLeft;
-      const my = event.clientY - rect.top + vp.scrollTop;
-      const sizer = sizerRef.current;
-      const ox = sizer ? sizer.offsetLeft : 0;
-      const oy = sizer ? sizer.offsetTop : 0;
-      const fx = (mx - ox) / cur;
-      const fy = (my - oy) / cur;
-      setZoom(next, false);
-      requestAnimationFrame(() => {
-        const z = workspace().zoom;
-        vp.scrollTo({
-          left: Math.max(0, ox + fx * z - (event.clientX - rect.left)),
-          top: Math.max(0, oy + fy * z - (event.clientY - rect.top)),
-        });
-        persist();
-      });
+
+    let wheelPersistT = 0;
+    const syncZoomLabel = () => {
+      const fit = zoomFitRef.current || fitScale() || 1;
+      const z = workspace().zoom || fit;
+      setZoomPct(`${Math.round((z / fit) * 100)}%`);
     };
+    const schedulePersist = () => {
+      clearTimeout(wheelPersistT);
+      wheelPersistT = setTimeout(() => {
+        syncZoomLabel();
+        persist();
+        refresh();
+      }, 150);
+    };
+
+    const onWheel = (event) => {
+      // 滑鼠滾輪／觸控板直接縮放（含 Ctrl/⌘+滾輪）
+      event.preventDefault();
+      const cur = workspace().zoom || fitScale() || 1;
+      // 固定小步，避免 delta 累加過猛
+      const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
+      const next = clampZoomValue(cur * factor);
+      zoomTowardClient(event.clientX, event.clientY, next, { soft: true });
+      schedulePersist();
+    };
+
+    // pinch：記住畫布錨點，全程用同一公式，避免每幀重讀 rect 漂移
+    const pinchRef = {
+      active: false,
+      dist0: 1,
+      zoom0: 1,
+      cx: 0,
+      cy: 0,
+      pan0x: 0,
+      pan0y: 0,
+      layout0x: 0,
+      layout0y: 0,
+    };
+
+    const touchDist = (a, b) => Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+    const touchMid = (a, b) => ({
+      x: (a.clientX + b.clientX) / 2,
+      y: (a.clientY + b.clientY) / 2,
+    });
+
+    const onTouchStart = (event) => {
+      if (event.touches.length !== 2) {
+        pinchRef.active = false;
+        return;
+      }
+      event.preventDefault();
+      const sizer = sizerRef.current;
+      if (!sizer) return;
+      const [a, b] = event.touches;
+      const mid = touchMid(a, b);
+      const curWs = workspace();
+      const z0 = curWs.zoom || 1;
+      const rect = sizer.getBoundingClientRect();
+      const pan0x = curWs.panX || 0;
+      const pan0y = curWs.panY || 0;
+      pinchRef.active = true;
+      pinchRef.dist0 = Math.max(1, touchDist(a, b));
+      pinchRef.zoom0 = z0;
+      pinchRef.cx = (mid.x - rect.left) / z0;
+      pinchRef.cy = (mid.y - rect.top) / z0;
+      pinchRef.pan0x = pan0x;
+      pinchRef.pan0y = pan0y;
+      // layout origin（不含 pan）
+      pinchRef.layout0x = rect.left - pan0x;
+      pinchRef.layout0y = rect.top - pan0y;
+      sizer.style.transition = "none";
+    };
+
+    const onTouchMove = (event) => {
+      if (!pinchRef.active || event.touches.length !== 2) return;
+      event.preventDefault();
+      const sizer = sizerRef.current;
+      const board = boardRef.current;
+      if (!sizer || !board) return;
+      const [a, b] = event.touches;
+      const mid = touchMid(a, b);
+      const dist = Math.max(1, touchDist(a, b));
+      const z1 = clampZoomValue(pinchRef.zoom0 * (dist / pinchRef.dist0));
+      const curWs = workspace();
+      const { w, h } = canvasSize(stateRef.current.active);
+      const fit = fitScale();
+      zoomFitRef.current = fit;
+      curWs.zoom = z1;
+      board.style.transform = `scale(${z1})`;
+      sizer.style.width = `${w * z1}px`;
+      sizer.style.height = `${h * z1}px`;
+      // 用目前 pan 反推 layout（避免清 pan 造成閃一下）
+      const prevPanX = curWs.panX || 0;
+      const prevPanY = curWs.panY || 0;
+      applyPanDom(prevPanX, prevPanY);
+      void sizer.offsetWidth;
+      const rect = sizer.getBoundingClientRect();
+      const layoutLeft = rect.left - prevPanX;
+      const layoutTop = rect.top - prevPanY;
+      curWs.panX = mid.x - layoutLeft - pinchRef.cx * z1;
+      curWs.panY = mid.y - layoutTop - pinchRef.cy * z1;
+      applyPanDom(curWs.panX, curWs.panY);
+    };
+
+    const endPinch = () => {
+      if (!pinchRef.active) return;
+      pinchRef.active = false;
+      syncZoomLabel();
+      persist();
+      refresh();
+    };
+
     vp.addEventListener("wheel", onWheel, { passive: false });
-    return () => vp.removeEventListener("wheel", onWheel);
+    vp.addEventListener("touchstart", onTouchStart, { passive: false });
+    vp.addEventListener("touchmove", onTouchMove, { passive: false });
+    vp.addEventListener("touchend", endPinch);
+    vp.addEventListener("touchcancel", endPinch);
+    return () => {
+      clearTimeout(wheelPersistT);
+      vp.removeEventListener("wheel", onWheel);
+      vp.removeEventListener("touchstart", onTouchStart);
+      vp.removeEventListener("touchmove", onTouchMove);
+      vp.removeEventListener("touchend", endPinch);
+      vp.removeEventListener("touchcancel", endPinch);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
@@ -1597,6 +2078,7 @@ export default function HomeworkApp() {
         setTool("select");
         setPickBubble(null);
         setDirBubble(null);
+        setStarPalaceBubble(null);
       }
     };
     document.addEventListener("keydown", onKey);
@@ -1607,6 +2089,9 @@ export default function HomeworkApp() {
     const away = (e) => {
       if (pickBubble && !e.target.closest(".pick-bubble")) setPickBubble(null);
       if (dirBubble && !e.target.closest(".dir-bubble")) setDirBubble(null);
+      if (starPalaceBubble && !e.target.closest(".star-palace-bubble, .etb-item.type-chain-star")) {
+        setStarPalaceBubble(null);
+      }
       if (confirmPop && !e.target.closest(".newboard-pop")) setConfirmPop(null);
       if (colorOpen && !e.target.closest(".color-picker")) setColorOpen(false);
     };
@@ -1694,14 +2179,14 @@ export default function HomeworkApp() {
             </div>
           </div>
           <nav className="section-tabs" aria-label="排盤區域">
-            {Object.entries(SECTION_NAMES).map(([key, label], i) => (
+            {SELECTABLE_SECTIONS.map((key, i) => (
               <button
                 key={key}
                 type="button"
                 className={`section-tab${state.active === key ? " active" : ""}`}
                 onClick={() => switchSection(key)}
               >
-                <span>{String(i + 1).padStart(2, "0")}</span>{label}
+                <span>{String(i + 1).padStart(2, "0")}</span>{SECTION_NAMES[key]}
               </button>
             ))}
           </nav>
@@ -1713,7 +2198,10 @@ export default function HomeworkApp() {
             <ElementTopBar
               active={state.active}
               placeItem={placeItem}
-              onPick={pickElementToStamp}
+              onPick={(item, rect) => {
+                setSelectBoxMode(false);
+                pickElementToStamp(item, rect);
+              }}
               projectName={ws.meta.name || ""}
               onProjectName={(v) => { workspace().meta.name = v; persist(); refresh(); }}
               onNewBoard={(e) => {
@@ -1725,6 +2213,10 @@ export default function HomeworkApp() {
               onOpenRecords={() => setRecordsOpen(true)}
               canDelete={sel.nodes.size + sel.edges.size + sel.strokes.size > 0}
               onDelete={deleteSelected}
+              selectBoxArmed={selectBoxArmed}
+              onToggleSelectBox={toggleSelectBoxMode}
+              highlightType={highlightType}
+              highlightActive={tool === "highlight"}
               cleanView={cleanView}
               onCleanView={() => {
                 const next = !cleanView;
@@ -1746,8 +2238,16 @@ export default function HomeworkApp() {
               }}
             />
 
-            <div ref={viewportRef} className="canvas-viewport">
-              <div ref={sizerRef} className="canvas-sizer" style={{ width: canvas.w * (ws.zoom || 1), height: canvas.h * (ws.zoom || 1) }}>
+            <div ref={viewportRef} className={`canvas-viewport${selectBoxArmed ? " select-box-armed" : ""}`}>
+              <div
+                ref={sizerRef}
+                className="canvas-sizer"
+                style={{
+                  width: canvas.w * (ws.zoom || 1),
+                  height: canvas.h * (ws.zoom || 1),
+                  transform: `translate(${ws.panX || 0}px, ${ws.panY || 0}px)`,
+                }}
+              >
                 <div
                   ref={boardRef}
                   className={boardClass}
@@ -1758,7 +2258,11 @@ export default function HomeworkApp() {
                     width: canvas.w,
                     height: canvas.h,
                     transform: `scale(${ws.zoom || 1})`,
-                    cursor: tool === "place" && placeItem && /^free-arrow-(black|red)-(right|down|both)$/.test(placeItem.type) && state.active !== "ziwei" ? "crosshair" : undefined,
+                    cursor: selectBoxArmed
+                      ? "crosshair"
+                      : tool === "place" && placeItem && /^free-arrow-(black|red)-(right|down|both)$/.test(placeItem.type) && state.active !== "ziwei"
+                        ? "crosshair"
+                        : undefined,
                   }}
                   onPointerDownCapture={(event) => {
                     if (tool === "place" || tool === "text" || tool === "highlight") onBoardPointerDown(event);
@@ -1771,10 +2275,6 @@ export default function HomeworkApp() {
                   onPointerLeave={() => { setGhost(null); setDraft(null); }}
                   onDragOver={onBoardDragOver}
                   onDrop={onBoardDrop}
-                  onDoubleClick={(event) => {
-                    if (tool !== "select" || event.target.closest(".board-node") || event.target.closest("input, select")) return;
-                    addTextBoxAt(pointerToCanvas(event));
-                  }}
                 >
                   <div className="sheet-title" aria-hidden="true">{(ws.meta.name || "").trim()}</div>
                   <ZiweiFrame
@@ -1826,6 +2326,9 @@ export default function HomeworkApp() {
                     ))}
                     {ghost?.node ? <BoardNode node={ghost.node} ghost /> : null}
                     {ghost?.extra ? <BoardNode node={ghost.extra} ghost /> : null}
+                    {(ghost?.extras || []).map((n) => (
+                      <BoardNode key={n.id} node={n} ghost />
+                    ))}
                     {marquee ? (
                       <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />
                     ) : null}
@@ -1903,6 +2406,40 @@ export default function HomeworkApp() {
                 </button>
               );
             })}
+          </div>
+        </div>
+      ) : null}
+
+      {starPalaceBubble ? (
+        <div className="dir-bubble star-palace-bubble" role="dialog" aria-label="選擇宮位">
+          <div className="dir-bubble-title">
+            {`選擇宮位 · ${starPalaceBubble.item.label}`}
+          </div>
+          <div className="star-palace-grid">
+            {palaceShort.filter((p) => p.label !== "生").map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                className="star-palace-btn"
+                title={`${starPalaceBubble.item.label}＋${p.label}`}
+                aria-label={`${starPalaceBubble.item.label}配${p.label}宮`}
+                onClick={() => {
+                  const starItem = starPalaceBubble.item;
+                  setStarPalaceBubble(null);
+                  setPlaceItem({
+                    type: "chain-star-palace",
+                    label: starItem.label,
+                    starLabel: starItem.label,
+                    palaceLabel: p.label,
+                    baseKey: itemKey(starItem),
+                  });
+                  setToolState("place");
+                  setLassoOn(false);
+                }}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
         </div>
       ) : null}

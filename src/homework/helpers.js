@@ -51,7 +51,21 @@ export function nodeDefaults(item, x = 0, y = 0) {
   if (type === "chain-label") { w = Math.max(48, label.length * 24); h = 32; }
   if (type === "chain-step") { w = 28; h = 28; }
   if (type === "chain-result") { w = Math.max(70, label.length * 26); h = 34; }
-  if (type === "self-change-red" || type === "self-change-green") { w = 44; h = 44; }
+  if (type === "self-change-red" || type === "self-change-green") {
+    // 原 44 盒對角線約 35.4px → 1.5 倍；相對水平 35°
+    const dim = selfChangeBoxSize();
+    w = dim.w;
+    h = dim.h;
+  }
+  if (type === "self-change-ji") {
+    const dim = selfChangeJiBoxSize();
+    w = dim.w;
+    h = dim.h;
+  }
+  if (type === "palace-repeat") {
+    w = 72;
+    h = 22;
+  }
   if (type.startsWith("free-arrow-")) {
     if (type.endsWith("-right") || type.endsWith("-both")) { w = 55; h = 24; }
     if (type.endsWith("-down")) { w = 24; h = 47; }
@@ -75,12 +89,194 @@ export function clampNode(node, canvasW, canvasH) {
   node.y = Math.max(0, Math.min(canvasH - node.h, node.y));
 }
 
-export function attachedArrowFor(palace, active, canvasW, canvasH) {
+/** 化祿右上／化權左上：相對星曜中心的 45° 距離（線長 = 兩圓心距）與多顆平排間距 */
+export const HUA_R = 100;
+const HUA_GAP = 40;
+const COS45 = Math.SQRT1_2;
+
+/** 只有星曜左上（權）／右上（祿）才算指向該星；比星低則否 */
+export function isPointInHuaZone(star, x, y, type) {
+  if (!star) return false;
+  const scx = star.x + star.w / 2;
+  const scy = star.y + star.h / 2;
+  if (y >= scy) return false; // 同高或更低 → 不指向
+  if (type === "chain-palace-green") return x >= scx; // 右上
+  if (type === "chain-palace-red") return x <= scx; // 左上
+  return false;
+}
+
+export function nearestChainStarAt(ws, x, y, type = null) {
+  const stars = ws.nodes.filter((n) => {
+    if (n.type !== "chain-star") return false;
+    if (type && !isPointInHuaZone(n, x, y, type)) return false;
+    return true;
+  });
+  if (!stars.length) return null;
+  return stars.reduce((best, node) => {
+    const dx = node.x + node.w / 2 - x;
+    const dy = node.y + node.h / 2 - y;
+    const distance = dx * dx + dy * dy;
+    return !best || distance < best.distance ? { node, distance } : best;
+  }, null).node;
+}
+
+/** 化祿＝右上 45°；化權＝左上 45°；同側多顆左右平排、以 45° 錨點置中 */
+export function huaSlotRect(star, type, index, count) {
+  const scx = star.x + star.w / 2;
+  const scy = star.y + star.h / 2;
+  const side = type === "chain-palace-green" ? 1 : -1;
+  const baseX = scx + side * HUA_R * COS45;
+  const baseY = scy - HUA_R * COS45;
+  const total = Math.max(0, count - 1) * HUA_GAP;
+  const cx = baseX - total / 2 + index * HUA_GAP;
+  const w = 36;
+  const h = 36;
+  return { x: cx - w / 2, y: baseY - h / 2, w, h };
+}
+
+/** 化祿／化權預設槽位的橫向範圍（出界則不再 stick） */
+export function huaDefaultXRange(star, type, count = 1) {
+  const n = Math.max(1, count);
+  let x1 = Infinity;
+  let x2 = -Infinity;
+  for (let i = 0; i < n; i += 1) {
+    const slot = huaSlotRect(star, type, i, n);
+    x1 = Math.min(x1, slot.x);
+    x2 = Math.max(x2, slot.x + slot.w);
+  }
+  const pad = HUA_GAP * 0.75;
+  return { x1: x1 - pad, x2: x2 + pad };
+}
+
+export function isWithinHuaHorizontalRange(star, hua, count = 1) {
+  if (!star || !hua) return false;
+  const cx = hua.x + hua.w / 2;
+  const { x1, x2 } = huaDefaultXRange(star, hua.type, count);
+  return cx >= x1 && cx <= x2;
+}
+
+/** 黑圓宮結構的橫向範圍（自化／重複／下方星） */
+export function palaceColumnXRange(palace, pad = 18) {
+  return { x1: palace.x - pad, x2: palace.x + palace.w + pad };
+}
+
+export function isWithinPalaceHorizontalRange(palace, x) {
+  if (!palace) return false;
+  const { x1, x2 } = palaceColumnXRange(palace);
+  return x >= x1 && x <= x2;
+}
+
+export function reflowHuaAroundStar(ws, starId, canvasW, canvasH) {
+  const star = ws.nodes.find((n) => n.id === starId && n.type === "chain-star");
+  if (!star) return;
+  ["chain-palace-green", "chain-palace-red"].forEach((type) => {
+    const list = ws.nodes.filter((n) => n.type === type && n.hostStar === starId);
+    list.forEach((node, index) => {
+      const slot = huaSlotRect(star, type, index, list.length);
+      node.x = slot.x;
+      node.y = slot.y;
+      if (canvasW != null && canvasH != null) clampNode(node, canvasW, canvasH);
+    });
+  });
+}
+
+/** 尚未掛星、且落在新星左上／右上的化祿／化權 → 掛上並對齊 */
+export function claimHuaAroundStar(ws, star, canvasW, canvasH) {
+  if (!star) return;
+  ["chain-palace-green", "chain-palace-red"].forEach((type) => {
+    ws.nodes.forEach((n) => {
+      if (n.type !== type) return;
+      if (n.hostStar && ws.nodes.some((s) => s.id === n.hostStar && s.type === "chain-star")) return;
+      const cx = n.x + n.w / 2;
+      const cy = n.y + n.h / 2;
+      if (!isPointInHuaZone(star, cx, cy, type)) return;
+      n.hostStar = star.id;
+    });
+  });
+  reflowHuaAroundStar(ws, star.id, canvasW, canvasH);
+}
+
+/** 預覽：未掛星且落在新星左上／右上的化祿／化權（原件，供 draft 箭頭） */
+export function listClaimableHua(ws, star) {
+  if (!star) return [];
+  const out = [];
+  ["chain-palace-green", "chain-palace-red"].forEach((type) => {
+    ws.nodes.forEach((n) => {
+      if (n.type !== type) return;
+      if (n.hostStar && ws.nodes.some((s) => s.id === n.hostStar && s.type === "chain-star")) return;
+      if (!isPointInHuaZone(star, n.x + n.w / 2, n.y + n.h / 2, type)) return;
+      out.push(n);
+    });
+  });
+  return out;
+}
+
+/** 黑圓宮正下方的下一顆星曜（須在宮位橫向範圍內；不含自身 stamp 上方那顆） */
+export function nextStarBelow(palace, ws) {
+  if (!ws?.nodes?.length) return null;
+  const px = palace.x + palace.w / 2;
+  const py = palace.y + palace.h;
+  const exclude = palace.stampWith;
+  const candidates = ws.nodes.filter((n) => {
+    if (n.type !== "chain-star" || n.id === exclude) return false;
+    if (n.y + n.h / 2 <= py + 4) return false;
+    return isWithinPalaceHorizontalRange(palace, n.x + n.w / 2);
+  });
+  if (!candidates.length) return null;
+  return candidates.reduce((best, node) => {
+    const cx = node.x + node.w / 2;
+    const cy = node.y + node.h / 2;
+    const score = (cy - py) + Math.abs(cx - px) * 2.5;
+    return !best || score < best.score ? { node, score } : best;
+  }, null).node;
+}
+
+/** 黑直線固定長度（節點盒高；SVG 箭尖在 h-2） */
+export const DOWN_ARROW_LEN = 50;
+/** 箭尖與下一星頂之間的空隙（勿對星心算，否則會被字形蓋住） */
+export const DOWN_ARROW_GAP = 0;
+
+/**
+ * 黑圓宮 → 下一星：線頭貼宮底、長度固定；可選強行定位下一星（中軸＋距離）。
+ * snapStar=false 用於 ghost 預覽，避免移動真節點。
+ */
+export function layoutDownArrow(arrow, palace, ws, canvasW, canvasH, { snapStar = true } = {}) {
+  const next = nextStarBelow(palace, ws);
+  arrow.w = 24;
+  arrow.h = DOWN_ARROW_LEN;
+  // 線頭（無箭咀端）固定接宮位底正中（SVG 線自 y=3 起，上移 3 貼齊）
+  arrow.x = palace.x + palace.w / 2 - arrow.w / 2;
+  arrow.y = palace.y + palace.h - 3;
+  // 視覺箭尖在 box 底緣附近（與 arrowSvg down 的 h-2 一致）
+  const tipY = arrow.y + arrow.h - 2;
+  if (next) {
+    const pcx = palace.x + palace.w / 2;
+    if (snapStar) {
+      // 強行定位：中軸對準；星頂在箭尖下方留空（箭仍指向該星正中方向）
+      next.x = pcx - next.w / 2;
+      next.y = tipY + DOWN_ARROW_GAP;
+      if (canvasW != null && canvasH != null) clampNode(next, canvasW, canvasH);
+      // 星下方黑圓維持「星在上、圓在下」並對齊中軸
+      const linked = next.stampWith
+        ? ws.nodes.find((n) => n.id === next.stampWith && n.type === "chain-palace")
+        : null;
+      if (linked) {
+        linked.x = next.x + (next.w - linked.w) / 2;
+        linked.y = next.y + next.h + 2;
+        if (canvasW != null && canvasH != null) clampNode(linked, canvasW, canvasH);
+      }
+    }
+    arrow.targetStar = next.id;
+  } else {
+    delete arrow.targetStar;
+  }
+}
+
+export function attachedArrowFor(palace, active, canvasW, canvasH, ws, opts) {
   if (active === "auspicious") {
     const down = nodeDefaults({ type: "free-arrow-black-down", label: "↓" });
-    down.x = palace.x + palace.w / 2 - down.w / 2;
-    down.y = palace.y + palace.h + 2;
     down.attachedTo = palace.id;
+    layoutDownArrow(down, palace, ws, canvasW, canvasH, opts);
     clampNode(down, canvasW, canvasH);
     return down;
   }
@@ -92,7 +288,50 @@ export function attachedArrowFor(palace, active, canvasW, canvasH) {
   return arrow;
 }
 
+/**
+ * 同步黑圓宮向下箭：
+ * - 下方有星才建立／更新箭
+ * - 下方沒星則移除箭（落星＋宮時不預設帶箭）
+ */
+export function syncAttachedDownArrows(ws, active, canvasW, canvasH) {
+  if (active !== "auspicious") return;
+  const snappedStars = new Set();
+  const snappedPalaces = new Set();
+  const palaces = ws.nodes
+    .filter((n) => n.type === "chain-palace")
+    .slice()
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  palaces.forEach((palace) => {
+    let arrow = ws.nodes.find(
+      (n) => n.attachedTo === palace.id && n.type === "free-arrow-black-down",
+    );
+    const next = nextStarBelow(palace, ws);
+    if (!next) {
+      if (arrow) ws.nodes = ws.nodes.filter((n) => n.id !== arrow.id);
+      return;
+    }
+    if (!arrow) {
+      arrow = nodeDefaults({ type: "free-arrow-black-down", label: "↓" });
+      arrow.attachedTo = palace.id;
+      ws.nodes.push(arrow);
+    }
+    layoutDownArrow(arrow, palace, ws, canvasW, canvasH, { snapStar: true });
+    clampNode(arrow, canvasW, canvasH);
+    if (arrow.targetStar) {
+      snappedStars.add(arrow.targetStar);
+      const star = ws.nodes.find((n) => n.id === arrow.targetStar);
+      if (star?.stampWith) snappedPalaces.add(star.stampWith);
+    }
+  });
+  snappedStars.forEach((starId) => reflowHuaAroundStar(ws, starId, canvasW, canvasH));
+  snappedPalaces.forEach((pid) => reflowSelfAroundPalace(ws, pid, canvasW, canvasH));
+}
+
 export function nearestStar(branch, ws) {
+  if (branch?.hostStar) {
+    const host = ws.nodes.find((n) => n.id === branch.hostStar && n.type === "chain-star");
+    if (host) return host;
+  }
   const blacks = ws.nodes.filter((node) => node.type === "chain-star");
   if (!blacks.length) return null;
   const bx = branch.x + branch.w / 2;
@@ -110,10 +349,6 @@ export function syncAutoBranchEdges(ws) {
   ws.edges = ws.edges.filter((edge) => !edge.autoBranch || branchIds.has(edge.from));
   ws.nodes.filter(isBranchPalace).forEach((branch) => {
     const existing = ws.edges.find((edge) => edge.autoBranch && edge.from === branch.id);
-    if (existing && !branch.autoEdgeOff && ws.nodes.some((n) => n.id === existing.to)) {
-      existing.kind = branchColor(branch);
-      return;
-    }
     const target = branch.autoEdgeOff ? null : nearestStar(branch, ws);
     if (!target) {
       if (existing) ws.edges = ws.edges.filter((edge) => edge.id !== existing.id);
@@ -121,7 +356,7 @@ export function syncAutoBranchEdges(ws) {
     }
     const kind = branchColor(branch);
     if (existing) {
-      if (!ws.nodes.some((n) => n.id === existing.to)) existing.to = target.id;
+      existing.to = target.id;
       existing.kind = kind;
       existing.style = "straight";
     } else {
@@ -198,6 +433,19 @@ export function arrowSvg(node) {
   return `<svg class="node-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g${flip}>${body}</g></svg>`;
 }
 
+/** 自化箭：原對角約 35.4px × 1.5；相對水平線 35° */
+export const SELF_ARROW_LEN = Math.round(Math.hypot(25, 25) * 1.5); // 53
+export const SELF_ARROW_DEG = 35;
+const SELF_ARROW_PAD = 4;
+const SELF_ARROW_LAB = 16;
+
+export function selfChangeBoxSize() {
+  const ang = (SELF_ARROW_DEG * Math.PI) / 180;
+  const w = Math.ceil(SELF_ARROW_PAD + Math.cos(ang) * SELF_ARROW_LEN + SELF_ARROW_LAB);
+  const h = Math.ceil(SELF_ARROW_PAD + Math.sin(ang) * SELF_ARROW_LEN + SELF_ARROW_LAB);
+  return { w, h };
+}
+
 export function changeArrowSvg(node, color = INK.blue) {
   const { w, h } = node;
   const pad = 3;
@@ -213,13 +461,154 @@ export function changeArrowSvg(node, color = INK.blue) {
   return `<svg class="node-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="2"/>${arrowHead(x1, y1, x2, y2, color)}</svg>`;
 }
 
+/** 自化祿／權：從盒內側（靠宮）沿 35° 水平角向外指 */
+export function selfChangeSvg(node, color) {
+  const { w, h } = node;
+  const pad = SELF_ARROW_PAD;
+  const ang = (SELF_ARROW_DEG * Math.PI) / 180;
+  const len = SELF_ARROW_LEN;
+  const isGreen = node.type?.endsWith("green");
+  let x1;
+  let y1;
+  let x2;
+  let y2;
+  if (isGreen) {
+    // 祿：右上外指
+    x1 = pad;
+    y1 = h - pad;
+    x2 = x1 + Math.cos(ang) * len;
+    y2 = y1 - Math.sin(ang) * len;
+  } else {
+    // 權：左上外指
+    x1 = w - pad;
+    y1 = h - pad;
+    x2 = x1 - Math.cos(ang) * len;
+    y2 = y1 - Math.sin(ang) * len;
+  }
+  const [ex, ey] = shortenTo(x1, y1, x2, y2, 6);
+  return `<svg class="node-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width="2"/>${arrowHead(x1, y1, x2, y2, color)}</svg>`;
+}
+
+/** 自化忌：橫斜 S，一頭貼宮底，以向下為主、略向外 */
+export function selfChangeJiBoxSize() {
+  return { w: 72, h: 52 };
+}
+
+export function selfChangeJiSvg(node, color = INK.blue) {
+  const { w, h } = node;
+  const hs = 7;
+  // 一頭貼頂（連宮底）；平均向下的 S（左右對稱振幅）
+  const x0 = w / 2;
+  const y0 = 3;
+  const tipY = h - 14;
+  const amp = 11;
+  const midY = (y0 + tipY) / 2;
+  const tipX = x0;
+  const ey = tipY - hs * 0.55;
+  // 末端控制點與終點同 x，切線垂直，箭頭正向下
+  const d = [
+    `M ${x0.toFixed(1)} ${y0}`,
+    `C ${(x0 + amp).toFixed(1)} ${(y0 + (midY - y0) * 0.35).toFixed(1)}, ${(x0 + amp).toFixed(1)} ${(midY - (midY - y0) * 0.15).toFixed(1)}, ${x0.toFixed(1)} ${midY.toFixed(1)}`,
+    `C ${(x0 - amp).toFixed(1)} ${(midY + (tipY - midY) * 0.2).toFixed(1)}, ${x0.toFixed(1)} ${(ey - 8).toFixed(1)}, ${x0.toFixed(1)} ${ey.toFixed(1)}`,
+  ].join(" ");
+  const body = `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+    + arrowHead(tipX, tipY - 10, tipX, tipY, color, hs)
+    + `<text x="${w / 2}" y="${h - 1}" text-anchor="middle" fill="${color}" font-size="11" font-weight="700" font-family="system-ui,sans-serif">自化忌出</text>`;
+  const fx = node.flipX ? -1 : 1;
+  const fy = node.flipY ? -1 : 1;
+  const flip = (fx < 0 || fy < 0) ? ` transform="translate(${fx < 0 ? w : 0} ${fy < 0 ? h : 0}) scale(${fx} ${fy})"` : "";
+  return `<svg class="node-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" overflow="visible"><g${flip}>${body}</g></svg>`;
+}
+
+/** 掛在中間黑宮的標記（自化／重複） */
+export function isPalaceAttachedMark(type) {
+  return !!type && (type.startsWith("self-change-") || type === "palace-repeat");
+}
+
+/** 自化掛位：祿／權在外緣 35°；忌／重複貼中間宮最底 */
+export function selfChangeSlotRect(palace, type) {
+  const pcx = palace.x + palace.w / 2;
+  const pcy = palace.y + palace.h / 2;
+  if (type === "palace-repeat") {
+    const w = 72;
+    const h = 22;
+    return {
+      x: pcx - w / 2,
+      y: palace.y + palace.h + 1,
+      w,
+      h,
+    };
+  }
+  if (type === "self-change-ji" || type.endsWith("-ji")) {
+    const { w, h } = selfChangeJiBoxSize();
+    const attachY = 3;
+    // 一頭連宮位最底中心，主軸向下
+    return {
+      x: pcx - w / 2,
+      y: palace.y + palace.h - attachY,
+      w,
+      h,
+    };
+  }
+  const { w, h } = selfChangeBoxSize();
+  const pad = SELF_ARROW_PAD;
+  const ang = (SELF_ARROW_DEG * Math.PI) / 180;
+  const side = type.endsWith("green") ? 1 : -1;
+  const ux = side * Math.cos(ang);
+  const uy = -Math.sin(ang);
+  const r = Math.max(palace.w, palace.h) / 2;
+  // 箭尾貼宮位外緣
+  const x1 = pcx + ux * r;
+  const y1 = pcy + uy * r;
+  if (type.endsWith("green")) {
+    return { x: x1 - pad, y: y1 - (h - pad), w, h };
+  }
+  return { x: x1 - (w - pad), y: y1 - (h - pad), w, h };
+}
+
+/** 自化祿／權：只掛中間黑色宮位（chain-palace） */
+export function nearestPalaceForSelf(ws, x, y, _type) {
+  const palaces = ws.nodes.filter((n) => n.type === "chain-palace");
+  if (!palaces.length) return null;
+  return palaces.reduce((best, node) => {
+    const dx = node.x + node.w / 2 - x;
+    const dy = node.y + node.h / 2 - y;
+    const distance = dx * dx + dy * dy;
+    return !best || distance < best.distance ? { node, distance } : best;
+  }, null)?.node || null;
+}
+
+export function hasBoundHostStar(node, ws) {
+  return !!(node?.hostStar && ws.nodes.some((s) => s.id === node.hostStar && s.type === "chain-star"));
+}
+
+export function hasBoundHostPalace(node, ws) {
+  return !!(node?.hostPalace && ws.nodes.some((p) => p.id === node.hostPalace && p.type === "chain-palace"));
+}
+
+export function reflowSelfAroundPalace(ws, palaceId, canvasW, canvasH) {
+  const palace = ws.nodes.find((n) => n.id === palaceId);
+  if (!palace) return;
+  ws.nodes.forEach((n) => {
+    if (!isPalaceAttachedMark(n.type) || n.hostPalace !== palaceId) return;
+    const slot = selfChangeSlotRect(palace, n.type);
+    n.x = slot.x;
+    n.y = slot.y;
+    n.w = slot.w;
+    n.h = slot.h;
+    if (canvasW != null && canvasH != null) clampNode(n, canvasW, canvasH);
+  });
+}
+
 export function nodeLabelText(node) {
   if (node.type.startsWith("free-arrow-") || node.type === "separator" || node.type.startsWith("highlight-")) return "";
+  if (node.type === "self-change-ji") return ""; // 字寫在 SVG 上
   if (node.type === "chart-star") return [...node.label].join("\n");
   return node.label;
 }
 
 export function nodeLabelDir(node) {
+  if (node.type === "self-change-ji") return null;
   if (node.type.startsWith("self-change-")) return node.type.endsWith("red") ? "nw" : "ne";
   if (node.type === "change-arrow") return node.dir || "ne";
   return null;
@@ -227,9 +616,9 @@ export function nodeLabelDir(node) {
 
 export function nodeInnerSvg(node) {
   if (node.type.startsWith("free-arrow-")) return arrowSvg(node);
+  if (node.type === "self-change-ji") return selfChangeJiSvg(node, INK.blue);
   if (node.type.startsWith("self-change-")) {
-    const scDir = node.type.endsWith("red") ? "nw" : "ne";
-    return changeArrowSvg({ ...node, dir: scDir }, node.type.endsWith("green") ? INK.green : INK.red);
+    return selfChangeSvg(node, node.type.endsWith("green") ? INK.green : INK.red);
   }
   if (node.type === "change-arrow") return changeArrowSvg(node, huaColor(node.label));
   return "";

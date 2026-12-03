@@ -351,6 +351,29 @@
 .etb-panel.etb-xl .etb-item.type-change-blue {
   border-radius: 50%;
 }
+/* 化祿／化權宮位：正圓、字置中 */
+.etb-panel.etb-xl .etb-item.type-chain-palace,
+.etb-panel.etb-xl .etb-item.type-chain-palace-red,
+.etb-panel.etb-xl .etb-item.type-chain-palace-green,
+.etb-panel.etb-xl .etb-item.type-chain-palace-pick {
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  max-width: 56px;
+  min-height: 56px;
+  max-height: 56px;
+  padding: 0;
+  margin: 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border-width: 2px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
 .etb-panel.etb-xl .etb-item.type-change-arrow {
   width: auto;
   min-width: 64px;
@@ -413,7 +436,17 @@
 .etb-item.type-chain-palace-red,
 .etb-item.type-chain-palace-green,
 .etb-item.type-chain-palace-pick {
-  width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  line-height: 1;
+  text-align: center;
 }
 .etb-item.type-chain-palace-red, .etb-item.type-chain-step, .etb-item.type-chain-result { border-color: #ef9a9a; background: #fff5f5; color: #dc3434; }
 .etb-item.type-chain-palace-green { border-color: #91d6ad; background: #f2fff7; color: #16884a; }
@@ -421,15 +454,86 @@
 .etb-item.type-chain-star { min-width: 28px; padding: 3px 0; }
 .etb-item.type-self-change-red { border-color: #ef9a9a; color: #dc3434; }
 .etb-item.type-self-change-green { border-color: #91d6ad; color: #16884a; }
+.etb-item.type-self-change-ji { border-color: #a9c2e0; color: #2563aa; }
+.etb-item.type-palace-repeat { border-color: #c4a1ff; color: #7b3fbf; }
+.etb-items-ji-repeat {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-width: 220px;
+}
+.etb-panel.etb-ji-repeat .etb-item {
+  min-width: 96px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
 .etb-item[class*="type-free-arrow-"] { font-size: 13px; font-weight: 700; }
 .etb-item[class*="type-free-arrow-red-"] { border-color: #ef9a9a; color: #dc3434; }
-.etb-item.type-highlight-yellow { background: #fff8a6; }
-.etb-item.type-highlight-purple { background: #eadcff; }
-.etb-item.type-highlight-orange { background: #ffe0bd; }
-.etb-item.type-highlight-red { background: #ffd0d0; }
-.etb-item.type-highlight-green { background: #d8f5d0; }
-.etb-item.type-highlight-blue { background: #d0e8ff; }
-.etb-item.type-highlight-pink { background: #ffd6e7; }
+.etb-items-hl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.etb-items-hua-out {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  min-width: 240px;
+}
+.etb-items-hua-out .row-break { display: none; }
+.etb-panel.etb-hua-out .etb-item {
+  width: auto;
+  min-width: 108px;
+  max-width: none;
+  height: auto;
+  min-height: 48px;
+  max-height: none;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.etb-panel.etb-hua-out .etb-item.type-chain-palace-green,
+.etb-panel.etb-hua-out .etb-item.type-chain-palace-red {
+  width: auto;
+  height: auto;
+  min-width: 108px;
+  max-width: none;
+  min-height: 48px;
+  max-height: none;
+  border-radius: 10px;
+  font-size: 18px;
+}
+.etb-back {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #315D86;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.etb-back:hover { text-decoration: underline; }
+.etb-item.etb-swatch,
+.etb-item[class*="type-highlight-"] {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 0;
+  color: transparent;
+  border: 1px solid rgba(0, 0, 0, .14);
+}
+.etb-item.type-highlight-yellow { background: #ffe600; }
+.etb-item.type-highlight-purple { background: #b388ff; }
+.etb-item.type-highlight-orange { background: #ff9f43; }
+.etb-item.type-highlight-red { background: #ff5c5c; }
+.etb-item.type-highlight-green { background: #7be495; }
+.etb-item.type-highlight-blue { background: #7cc4ff; }
+.etb-item.type-highlight-pink { background: #ff9ad5; }
+.etb-item[class*="type-highlight-"].armed { outline: 2px solid var(--accent); outline-offset: 2px; }
 .etb-arrow { display: inline-grid; place-items: center; pointer-events: none; }
 .etb-actions {
   display: flex;
@@ -469,6 +573,12 @@
   background: #F7F8FA;
 }
 .etb-save { display: inline-flex; align-items: center; padding: 0 4px; color: var(--ink-soft); font-size: 11px; }
+.etb-select-box {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+.etb-select-box svg { display: block; }
 .etb-delete {
   width: 30px;
   padding: 0;
@@ -705,8 +815,28 @@
 .zoom-control button:last-child { border-right: 0; }
 #zoomLabel { min-width: 53px; color: var(--ink-soft); font-size: 11px; }
 
-.canvas-viewport { position: relative; min-height: 0; overflow: auto; background-color: var(--paper-deep); background-image: linear-gradient(45deg, rgba(106,91,70,.025) 25%, transparent 25%), linear-gradient(-45deg, rgba(106,91,70,.025) 25%, transparent 25%); background-size: 24px 24px; }
-.canvas-sizer { position: relative; width: 1000px; height: 1400px; margin: 28px auto; transition: width .15s, height .15s; }
+.canvas-viewport {
+  position: relative;
+  min-height: 0;
+  overflow: hidden; /* 平移改走 sizer translate，避免只靠捲軸 */
+  background-color: var(--paper-deep);
+  background-image: linear-gradient(45deg, rgba(106,91,70,.025) 25%, transparent 25%), linear-gradient(-45deg, rgba(106,91,70,.025) 25%, transparent 25%);
+  background-size: 24px 24px;
+  cursor: grab;
+  touch-action: none; /* 兩指 pinch 縮放，避免瀏覽器頁面縮放 */
+}
+.canvas-viewport:active { cursor: grabbing; }
+.canvas-viewport.select-box-armed,
+.canvas-viewport.select-box-armed:active { cursor: crosshair; }
+.canvas-sizer {
+  position: relative;
+  width: 1000px;
+  height: 1400px;
+  margin: 28px auto;
+  /* 縮放時改尺寸不可 transition，否則會跟 pan 不同步而亂飛 */
+  transition: none;
+  will-change: transform;
+}
 .board-canvas {
   position: absolute; left: 0; top: 0; width: 1000px; height: 1400px;
   transform-origin: 0 0; overflow: hidden; outline: none; border: 1px solid #cfc5b5;
@@ -788,9 +918,29 @@
 .board-node.type-chain-label { color: #333; font-size: 15px; font-weight: 500; }
 .board-node.type-chain-step, .board-node.type-chain-result { color: #ef4444; font-size: 15px; font-weight: 500; }
 .board-node.type-self-change-red,
-.board-node.type-self-change-green { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.board-node.type-self-change-green,
+.board-node.type-self-change-ji { min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .board-node.type-self-change-red { color: #ef4444; }
 .board-node.type-self-change-green { color: #22a35a; }
+.board-node.type-self-change-ji { color: #2563aa; }
+.board-node.type-palace-repeat {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #7b3fbf;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.board-node.type-palace-repeat .node-label {
+  white-space: nowrap;
+  line-height: 22px;
+}
 .board-node.type-self-change-red .node-label,
 .board-node.type-self-change-green .node-label { position: absolute; width: 16px; height: 16px; line-height: 16px; font-size: 15px; font-weight: 700; text-align: center; }
 .board-node[class*="type-free-arrow-"] { min-width: 20px; min-height: 20px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; color: #333; }
@@ -1776,6 +1926,39 @@
 .dir-bubble button[data-label="權"] { color: #ef4444; border-color: #ef4444; }
 .dir-bubble button[data-label="科"] { color: #d4a017; border-color: #d4a017; }
 .dir-bubble button[data-label="忌"] { color: #2563aa; border-color: #2563aa; }
+
+/* 吉化星曜：選黑色十二宮後再 stamp */
+.star-palace-bubble {
+  min-width: 280px;
+}
+.star-palace-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 56px);
+  gap: 8px;
+  justify-content: center;
+}
+.star-palace-btn {
+  box-sizing: border-box;
+  width: 56px !important;
+  height: 56px !important;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0 !important;
+  display: grid;
+  place-items: center;
+  border: 2px solid #333 !important;
+  border-radius: 50% !important;
+  background: #fff !important;
+  color: #333 !important;
+  font-size: 24px !important;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.star-palace-btn:hover {
+  background: #f5f5f5 !important;
+  border-color: #111 !important;
+}
 
 .board-node.type-dayun-oval { font-size: 16.5px; }
 
